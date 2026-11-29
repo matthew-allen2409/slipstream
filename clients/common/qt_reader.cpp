@@ -19,10 +19,9 @@
 namespace slipstream::replay {
 
 /// @brief The only header line QTReader accepts, field by field, in Column order.
-constexpr std::array<std::string_view, kColumns> kHeaderFields {
-    "Timestamp", "Type", "Symbol", "BidPrice", "BidQty",
-    "AskPrice", "AskQty", "Price", "Qty", "Aggressor"
-};
+constexpr std::array<std::string_view, kColumns> kHeaderFields{
+    "Timestamp", "Type",   "Symbol", "BidPrice", "BidQty",
+    "AskPrice",  "AskQty", "Price",  "Qty",      "Aggressor"};
 
 namespace {
 /// @brief Checks whether `record` is exactly the expected header (see kHeaderFields).
@@ -32,7 +31,8 @@ namespace {
 }
 
 /// @brief Builds an error of `kind` at `record`'s line, ready to return from a parse function.
-[[nodiscard]] constexpr std::unexpected<CsvError> row_error(const CsvRecord<kColumns>& record, CsvErrorKind kind) noexcept {
+[[nodiscard]] constexpr std::unexpected<CsvError> row_error(const CsvRecord<kColumns>& record,
+                                                            CsvErrorKind kind) noexcept {
     return std::unexpected{CsvError{.line = record.line, .kind = kind}};
 }
 
@@ -65,8 +65,8 @@ template <std::unsigned_integral T>
 [[nodiscard]] constexpr std::optional<std::uint64_t> parse_hms_ts(
     std::string_view timestamp) noexcept {
     // Shape check first: substr() below relies on the length being exactly 12.
-    if (timestamp.size() != 12 || timestamp[2] != ':' || timestamp[5] != ':' ||
-        timestamp[8] != '.') [[unlikely]] {
+    if (timestamp.size() != 12 || timestamp[2] != ':' || timestamp[5] != ':' || timestamp[8] != '.')
+        [[unlikely]] {
         return std::nullopt;
     }
 
@@ -156,9 +156,8 @@ template <std::unsigned_integral T>
 /// @param ts_ns  The record's already-parsed timestamp, in nanoseconds.
 /// @return The trade, or a CsvError (BadSymbol, BadPrice, BadQty, BadAggressor) carrying
 ///         `record.line`.
-[[nodiscard]] constexpr std::expected<Row, CsvError> parse_trade(
-    const CsvRecord<kColumns>& record, std::uint64_t ts_ns) noexcept {
-
+[[nodiscard]] constexpr std::expected<Row, CsvError> parse_trade(const CsvRecord<kColumns>& record,
+                                                                 std::uint64_t ts_ns) noexcept {
     const auto symbol{parse_symbol(record.get<Column::Symbol>())};
     const auto price{parse_price(record.get<Column::Price>())};
     const auto qty{parse_qty(record.get<Column::Qty>())};
@@ -194,9 +193,8 @@ template <std::unsigned_integral T>
 /// @param record The tokenized CSV line.
 /// @param ts_ns  The record's already-parsed timestamp, in nanoseconds.
 /// @return The quote, or a CsvError (BadSymbol, BadPrice, BadQty) carrying `record.line`.
-[[nodiscard]] constexpr std::expected<Row, CsvError> parse_quote(
-    const CsvRecord<kColumns>& record, std::uint64_t ts_ns) noexcept {
-
+[[nodiscard]] constexpr std::expected<Row, CsvError> parse_quote(const CsvRecord<kColumns>& record,
+                                                                 std::uint64_t ts_ns) noexcept {
     const auto symbol{parse_symbol(record.get<Column::Symbol>())};
     const auto bid_price{parse_price(record.get<Column::BidPrice>())};
     const auto bid_qty{parse_qty(record.get<Column::BidQty>())};
@@ -213,15 +211,12 @@ template <std::unsigned_integral T>
         return row_error(record, CsvErrorKind::BadQty);
     }
 
-
-    return codec::Quote{
-        .symbol = *symbol,
-        .ts_ns = ts_ns,
-        .bid_qty = *bid_qty,
-        .bid_px = *bid_price,
-        .ask_qty = *ask_qty,
-        .ask_px = *ask_price
-    };
+    return codec::Quote{.symbol = *symbol,
+                        .ts_ns = ts_ns,
+                        .bid_qty = *bid_qty,
+                        .bid_px = *bid_price,
+                        .ask_qty = *ask_qty,
+                        .ask_px = *ask_price};
 }
 
 }  // namespace
@@ -275,17 +270,17 @@ std::expected<std::optional<Row>, CsvError> QTReader::next() {
     }
 
     auto row = parse_row(rec);
-        if (!row) [[unlikely]] {
-            return fail(row.error());
-        }
+    if (!row) [[unlikely]] {
+        return fail(row.error());
+    }
 
-        const auto ts = std::visit([](const auto& r) { return r.ts_ns; }, *row);
-        if (ts < m_last_ts) [[unlikely]] {
-            return fail({.line = rec.line, .kind = CsvErrorKind::TimestampWentBackwards});
-        }
-        m_last_ts = ts;
+    const auto ts = std::visit([](const auto& r) { return r.ts_ns; }, *row);
+    if (ts < m_last_ts) [[unlikely]] {
+        return fail({.line = rec.line, .kind = CsvErrorKind::TimestampWentBackwards});
+    }
+    m_last_ts = ts;
 
-        return *row;
+    return *row;
 }
 
 QTReader::QTReader(CsvReader<kColumns>&& reader) : m_csv_reader{std::move(reader)} {}

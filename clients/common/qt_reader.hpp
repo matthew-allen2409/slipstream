@@ -6,6 +6,7 @@
 /// This is the layer above CsvReader: CsvReader splits lines into fields, and this file gives
 /// those fields meaning (header, column types, timestamp ordering).
 
+#include <codec/messages.hpp>
 #include <cstddef>
 #include <cstdint>
 #include <expected>
@@ -13,8 +14,6 @@
 #include <string>
 #include <utility>
 #include <variant>
-
-#include <codec/messages.hpp>
 
 #include "csv_reader.hpp"
 #include "errors.hpp"

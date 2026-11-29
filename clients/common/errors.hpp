@@ -3,9 +3,9 @@
 /// @file
 /// @brief Error type shared by CsvReader and QTReader.
 
-#include <string_view>
-#include <cstdint>
 #include <cstddef>
+#include <cstdint>
+#include <string_view>
 
 namespace slipstream::replay {
 
@@ -66,4 +66,4 @@ struct CsvError {
     CsvErrorKind kind;  ///< What went wrong.
 };
 
-}
+}  // namespace slipstream::replay

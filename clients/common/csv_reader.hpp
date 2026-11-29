@@ -14,8 +14,9 @@
 #include <span>
 #include <string>
 #include <string_view>
-#include <utility>
 #include <type_traits>
+#include <utility>
+
 #include "errors.hpp"
 
 namespace slipstream::replay {
@@ -37,9 +38,9 @@ struct CsvRecord {
     /// `record.get<Column::Symbol>()`. An index past `Columns` fails to compile.
     ///
     /// @return Raw field text, with the same lifetime as `fields`.
-    template<auto Col>
+    template <auto Col>
         requires std::is_scoped_enum_v<decltype(Col)> &&
-        (static_cast<std::size_t>(std::to_underlying(Col)) < Columns)
+                 (static_cast<std::size_t>(std::to_underlying(Col)) < Columns)
     [[nodiscard]] constexpr std::string_view get() const noexcept {
         return fields[static_cast<std::size_t>(std::to_underlying(Col))];
     }

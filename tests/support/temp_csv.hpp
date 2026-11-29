@@ -18,7 +18,9 @@ namespace slipstream::replay {
 /// @brief Prints error kinds by name in gtest failure messages instead of as raw integers.
 ///
 /// Found by gtest through argument-dependent lookup, so it must live in CsvErrorKind's namespace.
-inline void PrintTo(CsvErrorKind kind, std::ostream* os) { *os << to_string(kind); }
+inline void PrintTo(CsvErrorKind kind, std::ostream* os) {
+    *os << to_string(kind);
+}
 }  // namespace slipstream::replay
 
 namespace slipstream::test {

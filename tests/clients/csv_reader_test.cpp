@@ -415,8 +415,7 @@ TEST(CsvReaderMove, MovedReaderContinuesFromSamePosition) {
 
 TEST(CsvErrorKindToString, EveryKindHasADistinctName) {
     const std::vector<CsvErrorKind> kinds{CsvErrorKind::FileOpenError, CsvErrorKind::ReadError,
-                                          CsvErrorKind::TooFewFields,
-                                          CsvErrorKind::TooManyFields};
+                                          CsvErrorKind::TooFewFields, CsvErrorKind::TooManyFields};
     std::set<std::string_view> names;
     for (const auto kind : kinds) {
         const auto name = to_string(kind);

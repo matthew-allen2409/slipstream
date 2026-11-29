@@ -70,10 +70,14 @@ constexpr std::uint64_t hms(std::uint64_t h, std::uint64_t m, std::uint64_t s, s
 }
 
 /// @brief Makes a Symbol from `name`, which must be valid.
-Symbol sym(std::string_view name) { return Symbol::from_string(name).value(); }
+Symbol sym(std::string_view name) {
+    return Symbol::from_string(name).value();
+}
 
 /// @brief Overwrites column `c` of `f` with `value`.
-void set(Fields& f, Column c, std::string_view value) { f[std::to_underlying(c)] = value; }
+void set(Fields& f, Column c, std::string_view value) {
+    f[std::to_underlying(c)] = value;
+}
 
 /// @brief Fields for a valid quote line; override any argument to test that field.
 Fields quote_fields(std::string_view ts = "09:30:00.003", std::string_view symbol = "SYNTH3",
@@ -211,7 +215,8 @@ TEST(ParseRow, TradeIgnoresQuoteColumns) {
 }
 
 // One-sided quotes. The spec expresses an empty side as qty 0 with a price still present (any
-// value, including 0), not as blank fields. QandT.csv never does this, so only these tests cover it.
+// value, including 0), not as blank fields. QandT.csv never does this, so only these tests cover
+// it.
 
 TEST(ParseRow, QuoteWithZeroBidQtyIsOneSided) {
     const auto row = parse(quote_fields("09:30:00.003", "SYNTH3", "87.37", "0", "87.49", "50"));
@@ -259,8 +264,7 @@ TEST(ParseRow, PricesAreFixedPoint) {
 }
 
 TEST(ParseRow, QtyAcceptsFullUint32Range) {
-    const auto row =
-        parse(trade_fields("09:30:00.190", "SYNTH2", "248.53", "4294967295", "B"));
+    const auto row = parse(trade_fields("09:30:00.190", "SYNTH2", "248.53", "4294967295", "B"));
     ASSERT_TRUE(row.has_value()) << to_string(row.error().kind);
     EXPECT_EQ(std::get<Trade>(*row).qty, 4'294'967'295u);
 }
@@ -294,17 +298,18 @@ TEST_P(ParseRowTimestampValid, ParsesToNanoseconds) {
     EXPECT_EQ(std::get<Quote>(*row).ts_ns, GetParam().ns);
 }
 
-INSTANTIATE_TEST_SUITE_P(
-    Cases, ParseRowTimestampValid,
-    ::testing::Values(
-        // HH:MM:SS.mmm
-        TimestampCase{"00:00:00.000", 0}, TimestampCase{"00:00:00.001", kNsPerMs},
-        TimestampCase{"09:30:00.003", hms(9, 30, 0, 3)},
-        TimestampCase{"12:34:56.789", hms(12, 34, 56, 789)},
-        TimestampCase{"23:59:59.999", hms(23, 59, 59, 999)},
-        // Plain nanoseconds
-        TimestampCase{"0", 0}, TimestampCase{"34200003000000", hms(9, 30, 0, 3)},
-        TimestampCase{"18446744073709551615", 18'446'744'073'709'551'615u}));
+INSTANTIATE_TEST_SUITE_P(Cases, ParseRowTimestampValid,
+                         ::testing::Values(
+                             // HH:MM:SS.mmm
+                             TimestampCase{"00:00:00.000", 0},
+                             TimestampCase{"00:00:00.001", kNsPerMs},
+                             TimestampCase{"09:30:00.003", hms(9, 30, 0, 3)},
+                             TimestampCase{"12:34:56.789", hms(12, 34, 56, 789)},
+                             TimestampCase{"23:59:59.999", hms(23, 59, 59, 999)},
+                             // Plain nanoseconds
+                             TimestampCase{"0", 0},
+                             TimestampCase{"34200003000000", hms(9, 30, 0, 3)},
+                             TimestampCase{"18446744073709551615", 18'446'744'073'709'551'615u}));
 
 class ParseRowTimestampInvalid : public ::testing::TestWithParam<std::string_view> {};
 
@@ -405,18 +410,17 @@ TEST_P(ParseRowTradeFieldError, IsReported) {
 
 INSTANTIATE_TEST_SUITE_P(
     Cases, ParseRowTradeFieldError,
-    ::testing::Values(
-        FieldErrorCase{Column::Symbol, "", CsvErrorKind::BadSymbol},
-        FieldErrorCase{Column::Price, "", CsvErrorKind::BadPrice},
-        FieldErrorCase{Column::Price, "x248", CsvErrorKind::BadPrice},
-        FieldErrorCase{Column::Price, "248.530001", CsvErrorKind::BadPrice},
-        FieldErrorCase{Column::Qty, "", CsvErrorKind::BadQty},
-        FieldErrorCase{Column::Qty, "0x10", CsvErrorKind::BadQty},
-        FieldErrorCase{Column::Qty, "4294967296", CsvErrorKind::BadQty},
-        FieldErrorCase{Column::Aggressor, "X", CsvErrorKind::BadAggressor},
-        FieldErrorCase{Column::Aggressor, "b", CsvErrorKind::BadAggressor},
-        FieldErrorCase{Column::Aggressor, "BS", CsvErrorKind::BadAggressor},
-        FieldErrorCase{Column::Aggressor, " B", CsvErrorKind::BadAggressor}));
+    ::testing::Values(FieldErrorCase{Column::Symbol, "", CsvErrorKind::BadSymbol},
+                      FieldErrorCase{Column::Price, "", CsvErrorKind::BadPrice},
+                      FieldErrorCase{Column::Price, "x248", CsvErrorKind::BadPrice},
+                      FieldErrorCase{Column::Price, "248.530001", CsvErrorKind::BadPrice},
+                      FieldErrorCase{Column::Qty, "", CsvErrorKind::BadQty},
+                      FieldErrorCase{Column::Qty, "0x10", CsvErrorKind::BadQty},
+                      FieldErrorCase{Column::Qty, "4294967296", CsvErrorKind::BadQty},
+                      FieldErrorCase{Column::Aggressor, "X", CsvErrorKind::BadAggressor},
+                      FieldErrorCase{Column::Aggressor, "b", CsvErrorKind::BadAggressor},
+                      FieldErrorCase{Column::Aggressor, "BS", CsvErrorKind::BadAggressor},
+                      FieldErrorCase{Column::Aggressor, " B", CsvErrorKind::BadAggressor}));
 
 // ---------------------------------------------------------------------------------------------
 // QTReader: open
@@ -532,9 +536,9 @@ INSTANTIATE_TEST_SUITE_P(
 
 TEST(QTReaderOrdering, EqualTimestampsAreAllowed) {
     // Same-millisecond rows are intentional in the file.
-    TempCsv csv{lines({"09:30:00.003,Q,SYNTH3,87.37,55,87.49,50,,,",
-                       "09:30:00.003,T,SYNTH3,,,,,87.40,10,S",
-                       "09:30:00.003,Q,SYNTH1,101.25,100,101.26,100,,,"})};
+    TempCsv csv{
+        lines({"09:30:00.003,Q,SYNTH3,87.37,55,87.49,50,,,", "09:30:00.003,T,SYNTH3,,,,,87.40,10,S",
+               "09:30:00.003,Q,SYNTH1,101.25,100,101.26,100,,,"})};
     auto reader = QTReader::open(csv.path());
     ASSERT_TRUE(reader.has_value());
 
@@ -568,8 +572,8 @@ TEST(QTReaderOrdering, BackwardsTimestampIsAnError) {
 
 TEST(QTReaderOrdering, FormatsMayBeMixedAndAreComparedAsNanoseconds) {
     // Decision encoded here: a file may mix HH:MM:SS.mmm and plain-nanosecond timestamps.
-    TempCsv csv{lines({"34200003000000,Q,SYNTH3,87.37,55,87.49,50,,,",  // 09:30:00.003
-                       "09:30:00.003,T,SYNTH3,,,,,87.40,10,S",            // equal: fine
+    TempCsv csv{lines({"34200003000000,Q,SYNTH3,87.37,55,87.49,50,,,",     // 09:30:00.003
+                       "09:30:00.003,T,SYNTH3,,,,,87.40,10,S",             // equal: fine
                        "34200002999999,Q,SYNTH3,87.37,55,87.49,50,,,"})};  // 1 ns earlier
     auto reader = QTReader::open(csv.path());
     ASSERT_TRUE(reader.has_value());
@@ -586,7 +590,8 @@ TEST(QTReaderOrdering, FormatsMayBeMixedAndAreComparedAsNanoseconds) {
 // ---------------------------------------------------------------------------------------------
 
 TEST(QTReaderErrors, ParseErrorCarriesFileLineNumber) {
-    TempCsv csv{lines({"# comment", kHeader, kQuoteLine, "09:30:00.004,Q,SYNTH3,bad,55,87.49,50,,,"})};
+    TempCsv csv{
+        lines({"# comment", kHeader, kQuoteLine, "09:30:00.004,Q,SYNTH3,bad,55,87.49,50,,,"})};
     auto reader = QTReader::open(csv.path());
     ASSERT_TRUE(reader.has_value());
 
@@ -714,21 +719,20 @@ TEST(QTReaderRealFile, ReadsQandT) {
     EXPECT_EQ(quotes, 6'905u);
     EXPECT_EQ(trades, 3'095u);
     EXPECT_EQ(per_symbol, (std::map<std::string, std::size_t>{{"SYNTH1", 3'200},
-                                                               {"SYNTH2", 2'400},
-                                                               {"SYNTH3", 900},
-                                                               {"SYNTH4", 2'500},
-                                                               {"SYNTH5", 1'000}}));
+                                                              {"SYNTH2", 2'400},
+                                                              {"SYNTH3", 900},
+                                                              {"SYNTH4", 2'500},
+                                                              {"SYNTH5", 1'000}}));
 
     // Spot checks: first quote, first trade, last row.
     EXPECT_EQ(std::get<Quote>(result.rows[0]), first_file_quote());
     EXPECT_EQ(std::get<Trade>(result.rows[3]), first_file_trade());  // line 25 = 4th data row
-    EXPECT_EQ(std::get<Trade>(result.rows.back()),
-              (Trade{.symbol = sym("SYNTH3"),
-                     .ts_ns = hms(10, 30, 56, 755),
-                     .qty = 22,
-                     .px = Price::from_raw(872'600),
-                     .aggressor = Aggressor::Sell,
-                     .id = 10'021}));
+    EXPECT_EQ(std::get<Trade>(result.rows.back()), (Trade{.symbol = sym("SYNTH3"),
+                                                          .ts_ns = hms(10, 30, 56, 755),
+                                                          .qty = 22,
+                                                          .px = Price::from_raw(872'600),
+                                                          .aggressor = Aggressor::Sell,
+                                                          .id = 10'021}));
 }
 
 }  // namespace
