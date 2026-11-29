@@ -1,4 +1,7 @@
-add_library(slipstream_replay STATIC common/csv_replay.cpp)
+add_library(slipstream_replay STATIC
+    common/csv_replay.cpp
+    common/qt_reader.cpp
+)
 add_library(slipstream::replay ALIAS slipstream_replay)
 target_include_directories(slipstream_replay PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/common")
 target_link_libraries(slipstream_replay PUBLIC slipstream::codec slipstream::net)
