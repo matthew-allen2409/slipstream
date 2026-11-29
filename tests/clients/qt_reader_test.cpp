@@ -21,10 +21,12 @@
 
 // gtest printers so failures show field values instead of byte dumps.
 namespace slipstream::codec {
+/// @brief Prints a Quote's fields in gtest failure messages. Found by ADL.
 void PrintTo(const Quote& q, std::ostream* os) {
     *os << "Quote{" << q.symbol.view() << " ts=" << q.ts_ns << " bid=" << q.bid_qty << "@"
         << q.bid_px.raw << " ask=" << q.ask_qty << "@" << q.ask_px.raw << "}";
 }
+/// @brief Prints a Trade's fields in gtest failure messages. Found by ADL.
 void PrintTo(const Trade& t, std::ostream* os) {
     *os << "Trade{" << t.symbol.view() << " ts=" << t.ts_ns << " " << t.qty << "@" << t.px.raw
         << " aggr=" << static_cast<char>(t.aggressor) << " id=" << t.id << "}";
@@ -52,40 +54,47 @@ using slipstream::test::TempCsv;
 // Helpers
 // ---------------------------------------------------------------------------------------------
 
+/// @brief Field storage for building a CsvRecord by hand.
 using Fields = std::array<std::string_view, kColumns>;
 
+/// @brief The valid Q&T header line, without a newline.
 constexpr std::string_view kHeader =
     "Timestamp,Type,Symbol,BidPrice,BidQty,AskPrice,AskQty,Price,Qty,Aggressor";
 
-constexpr std::uint64_t kNsPerMs = 1'000'000;
-constexpr std::uint64_t kNsPerSec = 1'000'000'000;
+constexpr std::uint64_t kNsPerMs = 1'000'000;       ///< Nanoseconds per millisecond.
+constexpr std::uint64_t kNsPerSec = 1'000'000'000;  ///< Nanoseconds per second.
 
-/// Nanoseconds since midnight for HH:MM:SS.mmm (the file's fixed base date is 1970-01-01).
+/// @brief Nanoseconds since midnight for HH:MM:SS.mmm (the file's fixed base date is 1970-01-01).
 constexpr std::uint64_t hms(std::uint64_t h, std::uint64_t m, std::uint64_t s, std::uint64_t ms) {
     return ((h * 60 + m) * 60 + s) * kNsPerSec + ms * kNsPerMs;
 }
 
+/// @brief Makes a Symbol from `name`, which must be valid.
 Symbol sym(std::string_view name) { return Symbol::from_string(name).value(); }
 
+/// @brief Overwrites column `c` of `f` with `value`.
 void set(Fields& f, Column c, std::string_view value) { f[std::to_underlying(c)] = value; }
 
+/// @brief Fields for a valid quote line; override any argument to test that field.
 Fields quote_fields(std::string_view ts = "09:30:00.003", std::string_view symbol = "SYNTH3",
                     std::string_view bid_px = "87.37", std::string_view bid_qty = "55",
                     std::string_view ask_px = "87.49", std::string_view ask_qty = "50") {
     return {ts, "Q", symbol, bid_px, bid_qty, ask_px, ask_qty, "", "", ""};
 }
 
+/// @brief Fields for a valid trade line; override any argument to test that field.
 Fields trade_fields(std::string_view ts = "09:30:00.190", std::string_view symbol = "SYNTH2",
                     std::string_view px = "248.53", std::string_view qty = "65",
                     std::string_view aggressor = "B") {
     return {ts, "T", symbol, "", "", "", "", px, qty, aggressor};
 }
 
+/// @brief Runs parse_row() on `f` as if it were read from physical line `line`.
 std::expected<Row, CsvError> parse(const Fields& f, std::size_t line = 1) {
     return parse_row(CsvRecord<kColumns>{.line = line, .fields = f});
 }
 
-/// The first quote in QandT.csv.
+/// @brief The first quote in QandT.csv.
 Quote first_file_quote() {
     return Quote{.symbol = sym("SYNTH3"),
                  .ts_ns = hms(9, 30, 0, 3),
@@ -95,7 +104,7 @@ Quote first_file_quote() {
                  .ask_px = Price::from_raw(874'900)};
 }
 
-/// The first trade in QandT.csv (line 25).
+/// @brief The first trade in QandT.csv (line 25).
 Trade first_file_trade() {
     return Trade{.symbol = sym("SYNTH2"),
                  .ts_ns = hms(9, 30, 0, 190),
@@ -105,12 +114,13 @@ Trade first_file_trade() {
                  .id = 25};
 }
 
+/// @brief Everything read_all() collected from a reader.
 struct ReadAllResult {
-    std::vector<Row> rows;
-    std::optional<CsvError> error;
+    std::vector<Row> rows;          ///< Rows read before EOF or the error, in order.
+    std::optional<CsvError> error;  ///< The error that stopped reading, if any.
 };
 
-/// Reads rows until EOF or the first error. Bounded so a reader that never reports EOF fails
+/// @brief Reads rows until EOF or the first error. Bounded so a reader that never reports EOF fails
 /// the test instead of hanging it.
 ReadAllResult read_all(QTReader& reader, std::size_t limit = 100'000) {
     ReadAllResult out;
@@ -129,6 +139,7 @@ ReadAllResult read_all(QTReader& reader, std::size_t limit = 100'000) {
     return out;
 }
 
+/// @brief Joins `ls` into file contents, ending every line with '\\n'.
 std::string lines(std::initializer_list<std::string_view> ls) {
     std::string out;
     for (const auto l : ls) {
@@ -264,10 +275,12 @@ TEST(ParseRow, SymbolOfExactlyTwelveChars) {
 // parse_row: timestamps
 // ---------------------------------------------------------------------------------------------
 
+/// @brief One valid-timestamp case: field text and the nanoseconds it must parse to.
 struct TimestampCase {
-    std::string_view text;
-    std::uint64_t ns;
+    std::string_view text;  ///< The Timestamp field.
+    std::uint64_t ns;       ///< Expected ts_ns.
 
+    /// @brief Prints the text as the gtest parameter description.
     friend std::ostream& operator<<(std::ostream& os, const TimestampCase& c) {
         return os << '"' << c.text << '"';
     }
@@ -328,11 +341,13 @@ INSTANTIATE_TEST_SUITE_P(Cases, ParseRowTimestampInvalid,
 // parse_row: field errors
 // ---------------------------------------------------------------------------------------------
 
+/// @brief One bad-field case: put `value` in `column` of an otherwise valid row.
 struct FieldErrorCase {
-    Column column;
-    std::string_view value;
-    CsvErrorKind kind;
+    Column column;           ///< The column to overwrite.
+    std::string_view value;  ///< The bad value.
+    CsvErrorKind kind;       ///< The error it must produce.
 
+    /// @brief Prints the column and value as the gtest parameter description.
     friend std::ostream& operator<<(std::ostream& os, const FieldErrorCase& c) {
         return os << "column " << static_cast<int>(std::to_underlying(c.column)) << " = \""
                   << c.value << '"';
@@ -418,7 +433,9 @@ TEST(QTReaderOpen, MissingFileIsFileOpenError) {
 // QTReader: header
 // ---------------------------------------------------------------------------------------------
 
+/// @brief A valid quote line, without a newline.
 constexpr std::string_view kQuoteLine = "09:30:00.003,Q,SYNTH3,87.37,55,87.49,50,,,";
+/// @brief A valid trade line, without a newline.
 constexpr std::string_view kTradeLine = "09:30:00.190,T,SYNTH2,,,,,248.53,65,B";
 
 TEST(QTReaderHeader, HeaderIsSkipped) {

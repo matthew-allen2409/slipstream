@@ -18,16 +18,20 @@
 
 namespace slipstream::replay {
 
+/// @brief The only header line QTReader accepts, field by field, in Column order.
 constexpr std::array<std::string_view, kColumns> kHeaderFields {
     "Timestamp", "Type", "Symbol", "BidPrice", "BidQty",
     "AskPrice", "AskQty", "Price", "Qty", "Aggressor"
 };
 
 namespace {
+/// @brief Checks whether `record` is exactly the expected header (see kHeaderFields).
+/// @return True if every field matches its kHeaderFields entry exactly.
 [[nodiscard]] constexpr bool is_expected_header(const CsvRecord<kColumns>& record) noexcept {
     return std::ranges::equal(record.fields, kHeaderFields);
 }
 
+/// @brief Builds an error of `kind` at `record`'s line, ready to return from a parse function.
 [[nodiscard]] constexpr std::unexpected<CsvError> row_error(const CsvRecord<kColumns>& record, CsvErrorKind kind) noexcept {
     return std::unexpected{CsvError{.line = record.line, .kind = kind}};
 }

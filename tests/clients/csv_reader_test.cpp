@@ -25,12 +25,13 @@ using slipstream::test::TempCsv;
 // Helpers
 // ---------------------------------------------------------------------------------------------
 
-/// A record with its fields copied out, so it stays valid after the next call to next().
+/// @brief A record with its fields copied out, so it stays valid after the next call to next().
 struct OwnedRecord {
-    std::size_t line;
-    std::vector<std::string> fields;
+    std::size_t line;                 ///< Copied from CsvRecord::line.
+    std::vector<std::string> fields;  ///< Owned copies of CsvRecord::fields.
 
     bool operator==(const OwnedRecord&) const = default;
+    /// @brief Prints as `line N: ["a", "b", ...]` in gtest failure messages.
     friend std::ostream& operator<<(std::ostream& os, const OwnedRecord& r) {
         os << "line " << r.line << ": [";
         for (std::size_t i = 0; i < r.fields.size(); ++i) {
@@ -40,18 +41,22 @@ struct OwnedRecord {
     }
 };
 
+/// @brief Copies `rec` into an OwnedRecord.
 template <std::size_t N>
 OwnedRecord own(const CsvRecord<N>& rec) {
     return OwnedRecord{.line = rec.line, .fields = {rec.fields.begin(), rec.fields.end()}};
 }
 
-/// Reads records until EOF or the first error. Stops after `limit` records so that a reader that
-/// never reports EOF fails the test instead of hanging it.
+/// @brief Everything read_all() collected from a reader.
 struct ReadAllResult {
-    std::vector<OwnedRecord> records;
-    std::optional<CsvError> error;
+    std::vector<OwnedRecord> records;  ///< Records read before EOF or the error, in order.
+    std::optional<CsvError> error;     ///< The error that stopped reading, if any.
 };
 
+/// @brief Reads records until EOF or the first error.
+///
+/// Stops after `limit` records so that a reader that never reports EOF fails the test instead
+/// of hanging it.
 template <std::size_t N>
 ReadAllResult read_all(CsvReader<N>& reader, std::size_t limit = 100'000) {
     ReadAllResult out;
@@ -309,10 +314,12 @@ TEST(CsvReaderEof, EofIsRepeatable) {
 // Field-count errors
 // ---------------------------------------------------------------------------------------------
 
+/// @brief One CsvReaderFieldCount case: a line with the wrong number of fields.
 struct FieldCountCase {
-    std::string_view line;
-    CsvErrorKind kind;
+    std::string_view line;  ///< The line's contents, without a newline.
+    CsvErrorKind kind;      ///< The error it must produce.
 
+    /// @brief Prints the line as the gtest parameter description.
     friend std::ostream& operator<<(std::ostream& os, const FieldCountCase& c) {
         return os << '"' << c.line << '"';
     }
