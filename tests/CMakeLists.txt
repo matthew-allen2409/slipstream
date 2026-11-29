@@ -6,12 +6,16 @@ slipstream_configure_target(slipstream_alloc_guard)
 
 add_executable(slipstream_tests
     clients/csv_reader_test.cpp
+    clients/csv_replay_test.cpp
+    clients/pacer_test.cpp
     clients/qt_reader_test.cpp
     codec/byte_io_test.cpp
     codec/codec_test.cpp
+    codec/format_test.cpp
     codec/frame_parser_test.cpp
     codec/wire_test.cpp
     core/fixed_point_test.cpp
+    core/format_test.cpp
     core/int128_test.cpp
     core/parse_fixed_test.cpp
     core/symbol_test.cpp
