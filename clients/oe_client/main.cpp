@@ -1,15 +1,9 @@
-// Order entry client: replays Trade rows to slipstream and prints NewOrder / Heartbeat /
-// SessionControl messages it receives (both directions).
-#include <print>
-
-#include "csv_replay.hpp"
+// Order entry client: replays Trade rows on the file's schedule.
+// TODO(M1 #12): send them to slipstream and print the NewOrder / Heartbeat / SessionControl
+// messages it sends back.
+#include "codec/messages.hpp"
+#include "replay_client.hpp"
 
 int main(int argc, char** argv) {
-    if (slipstream::replay::wants_help(argc, argv)) {
-        std::print("usage: oe_client [options]\n{}", slipstream::replay::client_usage());
-        return 0;
-    }
-    // TODO(M1): connect, replay trades, read responses.
-    std::println(stderr, "oe_client: not implemented yet");
-    return 1;
+    return slipstream::replay::run_replay_client<slipstream::codec::Trade>("oe_client", argc, argv);
 }
