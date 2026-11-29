@@ -3,21 +3,15 @@
 #include <gtest/gtest.h>
 
 #include <cstddef>
-#include <filesystem>
-#include <fstream>
 #include <optional>
 #include <ostream>
 #include <set>
 #include <string>
 #include <string_view>
-#include <system_error>
 #include <utility>
 #include <vector>
 
-// Print error kinds by name in gtest failure messages instead of as raw integers.
-namespace slipstream::replay {
-inline void PrintTo(CsvErrorKind kind, std::ostream* os) { *os << to_string(kind); }
-}  // namespace slipstream::replay
+#include "support/temp_csv.hpp"
 
 namespace {
 
@@ -25,46 +19,11 @@ using slipstream::replay::CsvError;
 using slipstream::replay::CsvErrorKind;
 using slipstream::replay::CsvReader;
 using slipstream::replay::CsvRecord;
+using slipstream::test::TempCsv;
 
 // ---------------------------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------------------------
-
-/// Writes `contents` byte for byte to a file unique to the current test, and removes it on exit.
-class TempCsv {
-public:
-    explicit TempCsv(std::string_view contents) {
-        const auto* info = ::testing::UnitTest::GetInstance()->current_test_info();
-        // Parameterised test names contain '/' and quotes, so keep only filename-safe chars.
-        std::string name = std::string{info->test_suite_name()} + "." + info->name();
-        for (char& c : name) {
-            const bool safe = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
-                              (c >= '0' && c <= '9') || c == '.' || c == '_';
-            if (!safe) {
-                c = '_';
-            }
-        }
-        m_path = (std::filesystem::path{::testing::TempDir()} /
-                  (name + "." + std::to_string(s_counter++) + ".csv"))
-                     .string();
-        std::ofstream out{m_path, std::ios::binary | std::ios::trunc};
-        out << contents;
-    }
-    ~TempCsv() {
-        std::error_code ec;
-        std::filesystem::remove(m_path, ec);
-    }
-    TempCsv(const TempCsv&) = delete;
-    TempCsv& operator=(const TempCsv&) = delete;
-    TempCsv(TempCsv&&) = delete;
-    TempCsv& operator=(TempCsv&&) = delete;
-
-    [[nodiscard]] const std::string& path() const noexcept { return m_path; }
-
-private:
-    static inline int s_counter = 0;
-    std::string m_path;
-};
 
 /// A record with its fields copied out, so it stays valid after the next call to next().
 struct OwnedRecord {

@@ -8,7 +8,6 @@
 
 #include <array>
 #include <cstddef>
-#include <cstdint>
 #include <expected>
 #include <fstream>
 #include <optional>
@@ -16,6 +15,8 @@
 #include <string>
 #include <string_view>
 #include <utility>
+#include <type_traits>
+#include "errors.hpp"
 
 namespace slipstream::replay {
 
@@ -29,36 +30,19 @@ template <std::size_t Columns>
 struct CsvRecord {
     std::size_t line;  ///< 1-based physical line number (comments and blanks count).
     std::span<const std::string_view, Columns> fields;  ///< Raw field text, untrimmed.
-};
 
-/// @brief Why CsvReader could not produce a record.
-enum class CsvErrorKind : std::uint8_t {
-    FileOpenError = 0,  ///< The file could not be opened.
-    ReadError,          ///< The stream failed for a reason other than end of file.
-    TooFewFields,       ///< The line has fewer than `Columns` fields.
-    TooManyFields,      ///< The line has more than `Columns` fields.
-};
-
-/// @brief Name of a CsvErrorKind, for log messages.
-[[nodiscard]] constexpr std::string_view to_string(CsvErrorKind kind) {
-    switch (kind) {
-        case CsvErrorKind::FileOpenError:
-            return "FileOpenError";
-        case CsvErrorKind::ReadError:
-            return "ReadError";
-        case CsvErrorKind::TooFewFields:
-            return "TooFewFields";
-        case CsvErrorKind::TooManyFields:
-            return "TooManyFields";
+    /// @brief Returns the field at column `Col`, checked at compile time.
+    ///
+    /// `Col` is a scoped enum whose underlying value is the field's index, e.g.
+    /// `record.get<Column::Symbol>()`. An index past `Columns` fails to compile.
+    ///
+    /// @return Raw field text, with the same lifetime as `fields`.
+    template<auto Col>
+        requires std::is_scoped_enum_v<decltype(Col)> &&
+        (static_cast<std::size_t>(std::to_underlying(Col)) < Columns)
+    [[nodiscard]] constexpr std::string_view get() const noexcept {
+        return fields[static_cast<std::size_t>(std::to_underlying(Col))];
     }
-
-    return "Unknown";
-}
-
-/// @brief A CsvReader failure and where it happened.
-struct CsvError {
-    std::size_t line;   ///< 1-based line; 0 for FileOpenError; approximate for ReadError.
-    CsvErrorKind kind;  ///< What went wrong.
 };
 
 /// @brief Reads a CSV file one record at a time, splitting each line into `Columns` fields.
