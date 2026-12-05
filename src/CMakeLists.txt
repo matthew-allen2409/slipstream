@@ -20,7 +20,7 @@ target_link_libraries(slipstream_engine PUBLIC slipstream::core slipstream::code
 slipstream_configure_target(slipstream_engine)
 
 # --- net: sockets, epoll loop, transports -----------------------------------------------------
-add_library(slipstream_net STATIC net/fd.cpp)
+add_library(slipstream_net STATIC net/fd.cpp net/tcp.cpp)
 add_library(slipstream::net ALIAS slipstream_net)
 target_link_libraries(slipstream_net PUBLIC slipstream::codec)
 slipstream_configure_target(slipstream_net)
