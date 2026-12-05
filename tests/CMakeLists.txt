@@ -20,6 +20,7 @@ add_executable(slipstream_tests
     core/parse_fixed_test.cpp
     core/symbol_test.cpp
     net/fd_test.cpp
+    net/tcp_test.cpp
     support/alloc_guard_test.cpp)
 
 target_link_libraries(slipstream_tests PRIVATE
