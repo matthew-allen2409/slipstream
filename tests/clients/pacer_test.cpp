@@ -177,6 +177,53 @@ TEST(Pacer, RowBeforeAnchorIsAlreadyDue) {
     EXPECT_EQ(clock.now(), at(0ms)) << "time must not move backwards";
 }
 
+// --- deadline() / lateness() / sleep_until() ---------------------------------------------------
+
+TEST(Pacer, DeadlineOnlyComputes) {
+    auto clock = clock_at_start();
+    Pacer pacer{clock, kNineThirty, 2};
+    pacer.start();
+
+    EXPECT_EQ(pacer.deadline(kNineThirty + 1540ms), at(770ms));
+    EXPECT_TRUE(clock.sleeps.empty()) << "deadline() must not wait";
+    EXPECT_EQ(clock.now(), at(0ms));
+}
+
+TEST(Pacer, DeadlineAgreesWithWaitUntilDue) {
+    auto clock = clock_at_start();
+    Pacer pacer{clock, kNineThirty, 3};
+    pacer.start();
+
+    const auto due = pacer.deadline(kNineThirty + 1s);
+    (void)pacer.wait_until_due(kNineThirty + 1s);
+    ASSERT_EQ(clock.sleeps.size(), 1U);
+    EXPECT_EQ(clock.sleeps[0], due);
+}
+
+TEST(Pacer, LatenessIsNowMinusDeadline) {
+    auto clock = clock_at_start();
+    Pacer pacer{clock, kNineThirty};
+    pacer.start();
+    const auto due = pacer.deadline(kNineThirty + 10ms);
+
+    EXPECT_EQ(pacer.lateness(due), -10ms) << "still 10 ms early";
+    clock.advance(10ms);
+    EXPECT_EQ(pacer.lateness(due), 0ns);
+    clock.advance(250us);
+    EXPECT_EQ(pacer.lateness(due), 250us);
+}
+
+TEST(Pacer, SleepUntilSleepsOnTheClock) {
+    auto clock = clock_at_start();
+    Pacer pacer{clock, kNineThirty};
+    pacer.start();
+
+    pacer.sleep_until(at(5ms));
+    ASSERT_EQ(clock.sleeps.size(), 1U);
+    EXPECT_EQ(clock.sleeps[0], at(5ms));
+    EXPECT_EQ(clock.now(), at(5ms));
+}
+
 // --- Speed -------------------------------------------------------------------------------------
 
 TEST(Pacer, SpeedDividesTheOffset) {

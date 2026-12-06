@@ -31,7 +31,9 @@ namespace {
 
 using namespace std::chrono_literals;
 using slipstream::codec::DecodeError;
+using slipstream::codec::Heartbeat;
 using slipstream::codec::MsgType;
+using slipstream::codec::NewOrder;
 using slipstream::codec::Quote;
 using slipstream::codec::SessionControl;
 using slipstream::codec::SessionState;
@@ -40,6 +42,7 @@ using slipstream::net::NetErrorKind;
 using slipstream::net::RetryPolicy;
 using slipstream::net::TcpListener;
 using slipstream::net::TcpStream;
+using slipstream::replay::Inbound;
 using slipstream::replay::ReplaySession;
 using slipstream::replay::ReplaySessionError;
 using slipstream::replay::UnexpectedMessage;
@@ -88,6 +91,17 @@ Trade sample_trade() {
                  .id = 5};
 }
 
+NewOrder sample_new_order() {
+    return NewOrder{.client_order_id = 42,
+                    .symbol = slipstream::core::Symbol::from_string("SYNTH2").value(),
+                    .status = slipstream::codec::OrderStatus::Accepted,
+                    .ts_ns = 34'200'190'500'000,
+                    .trade_id = 5,
+                    .side = slipstream::codec::Side::Sell,
+                    .qty = 65,
+                    .limit_px = slipstream::core::Price{2'485'000}};
+}
+
 /// A connected client session and the server end of the same connection.
 ///
 /// connect() completes in the kernel's listen backlog, so accept() needs no extra thread.
@@ -119,9 +133,46 @@ void send(TcpStream& stream, std::span<const std::byte> bytes) {
     ASSERT_TRUE(stream.send_all(bytes).has_value());
 }
 
+/// Closes the server end, then reads everything it sent into @p client's buffer.
+///
+/// Deterministic way to get several frames buffered at once: TCP may split a send() across
+/// recv()s, but after the FIN every byte is in the client's buffer. (receive() requires complete
+/// frames to be drained first; that only matters once the buffer is full, far beyond the few
+/// frames these tests send.)
+void receive_everything(ReplaySession& client, TcpStream& server) {
+    {
+        auto drop = std::move(server);
+    }
+    for (;;) {
+        auto received = client.receive();
+        if (!received) {
+            const auto* err = std::get_if<slipstream::net::NetError>(&received.error().error);
+            ASSERT_NE(err, nullptr);
+            ASSERT_EQ(err->kind, NetErrorKind::PeerClosed);
+            return;
+        }
+    }
+}
+
+/// Blocks until the next message: next_message(), and receive() whenever it needs more bytes.
+std::expected<Inbound, ReplaySessionError> pull(ReplaySession& client) {
+    for (;;) {
+        auto msg = client.next_message();
+        if (!msg) {
+            return std::unexpected{msg.error()};
+        }
+        if (*msg) {
+            return **msg;
+        }
+        if (auto received = client.receive(); !received) {
+            return std::unexpected{received.error()};
+        }
+    }
+}
+
 /// The error a failed call reports, if it failed with alternative @p E.
-template <typename E>
-std::optional<E> error_as(const std::expected<void, ReplaySessionError>& result) {
+template <typename E, typename T>
+std::optional<E> error_as(const std::expected<T, ReplaySessionError>& result) {
     if (result) {
         ADD_FAILURE() << "expected a failure";
         return std::nullopt;
@@ -266,6 +317,139 @@ TEST(ReplaySession, InvalidSessionStateIsADecodeError) {
     frame.back() = std::byte{7};
     send(server, frame);
     EXPECT_EQ(error_as<DecodeError>(client.wait_for_open()), DecodeError::BadField);
+}
+
+TEST(ReplaySession, NewOrderBeforeOpenIsUnexpected) {
+    auto listener = listen_any_port();
+    auto [client, server] = connect_pair(listener);
+
+    send(server, concat({frame_of(sample_new_order()), session_control(SessionState::Open)}));
+    const auto err = error_as<UnexpectedMessage>(client.wait_for_open());
+    ASSERT_TRUE(err.has_value());
+    EXPECT_EQ(err->type, MsgType::NewOrder);
+}
+
+TEST(ReplaySession, HeartbeatBeforeOpenIsUnexpected) {
+    auto listener = listen_any_port();
+    auto [client, server] = connect_pair(listener);
+
+    send(server, concat({frame_of(Heartbeat{.ts_ns = 7}), session_control(SessionState::Open)}));
+    const auto err = error_as<UnexpectedMessage>(client.wait_for_open());
+    ASSERT_TRUE(err.has_value());
+    EXPECT_EQ(err->type, MsgType::Heartbeat);
+}
+
+// --- next_message ----------------------------------------------------------------------------
+
+TEST(ReplaySession, NextMessageWithNothingBufferedIsNullopt) {
+    // Must return straight away, not block in recv(): the server has sent nothing.
+    auto listener = listen_any_port();
+    auto [client, server] = connect_pair(listener);
+
+    const auto msg = client.next_message();
+    ASSERT_TRUE(msg.has_value());
+    EXPECT_FALSE(msg->has_value());
+}
+
+TEST(ReplaySession, NextMessageDecodesEveryServerMessageType) {
+    // All three buffered together, so this also checks several frames come out of one buffer,
+    // in order, and that the buffer is empty afterwards.
+    auto listener = listen_any_port();
+    auto [client, server] = connect_pair(listener);
+    const SessionControl halt{.ts_ns = 3, .state = SessionState::Halt};
+    const NewOrder order = sample_new_order();
+    const Heartbeat heartbeat{.ts_ns = 9};
+
+    send(server, concat({frame_of(halt), frame_of(order), frame_of(heartbeat)}));
+    receive_everything(client, server);
+
+    const std::array<Inbound, 3> expected{halt, order, heartbeat};
+    for (const auto& want : expected) {
+        const auto msg = client.next_message();
+        ASSERT_TRUE(msg.has_value());
+        ASSERT_TRUE(msg->has_value()) << "ran out of messages";
+        EXPECT_EQ(**msg, want);
+    }
+
+    const auto end = client.next_message();
+    ASSERT_TRUE(end.has_value());
+    EXPECT_FALSE(end->has_value()) << "nothing else was sent";
+}
+
+TEST(ReplaySession, PartialFrameIsNulloptUntilTheRestArrives) {
+    auto listener = listen_any_port();
+    auto [client, server] = connect_pair(listener);
+    const NewOrder order = sample_new_order();
+    const auto frame = frame_of(order);
+
+    send(server, std::span(frame).first(frame.size() - 1));
+    ASSERT_TRUE(client.receive().has_value());  // some (maybe all) of those bytes
+    const auto partial = client.next_message();
+    ASSERT_TRUE(partial.has_value());
+    EXPECT_FALSE(partial->has_value()) << "a frame missing its last byte is not complete";
+
+    send(server, std::span(frame).last(1));
+    const auto msg = pull(client);
+    ASSERT_TRUE(msg.has_value());
+    EXPECT_EQ(*msg, Inbound{order});
+}
+
+TEST(ReplaySession, MessageAfterOpenIsKeptForNextMessage) {
+    // wait_for_open() and the OE loop share one buffer: a NewOrder in the same segment as OPEN
+    // must come out of next_message() afterwards, not be lost.
+    auto listener = listen_any_port();
+    auto [client, server] = connect_pair(listener);
+    const NewOrder order = sample_new_order();
+
+    send(server, concat({session_control(SessionState::Open), frame_of(order)}));
+    ASSERT_TRUE(client.wait_for_open().has_value());
+
+    const auto msg = pull(client);
+    ASSERT_TRUE(msg.has_value());
+    EXPECT_EQ(*msg, Inbound{order});
+}
+
+TEST(ReplaySession, QuoteFromServerIsUnexpected) {
+    auto listener = listen_any_port();
+    auto [client, server] = connect_pair(listener);
+
+    send(server, frame_of(sample_quote()));
+    const auto err = error_as<UnexpectedMessage>(pull(client));
+    ASSERT_TRUE(err.has_value());
+    EXPECT_EQ(err->type, MsgType::Quote);
+}
+
+TEST(ReplaySession, TradeFromServerIsUnexpected) {
+    auto listener = listen_any_port();
+    auto [client, server] = connect_pair(listener);
+
+    send(server, frame_of(sample_trade()));
+    const auto err = error_as<UnexpectedMessage>(pull(client));
+    ASSERT_TRUE(err.has_value());
+    EXPECT_EQ(err->type, MsgType::Trade);
+}
+
+TEST(ReplaySession, InvalidNewOrderBodyIsADecodeError) {
+    auto listener = listen_any_port();
+    auto [client, server] = connect_pair(listener);
+
+    auto frame = frame_of(sample_new_order());
+    frame[slipstream::codec::header::kSize + slipstream::codec::new_order::status] =
+        std::byte{'X'};  // neither 'A' nor 'R'
+    send(server, frame);
+    EXPECT_EQ(error_as<DecodeError>(pull(client)), DecodeError::BadField);
+}
+
+TEST(ReplaySession, ServerClosingIsPeerClosedFromReceive) {
+    auto listener = listen_any_port();
+    auto [client, server] = connect_pair(listener);
+    {
+        auto drop = std::move(server);
+    }
+
+    const auto err = error_as<slipstream::net::NetError>(client.receive());
+    ASSERT_TRUE(err.has_value());
+    EXPECT_EQ(err->kind, NetErrorKind::PeerClosed);
 }
 
 // --- send ------------------------------------------------------------------------------------
