@@ -13,8 +13,8 @@
 #include <string_view>
 #include <variant>
 
+#include "client_args.hpp"
 #include "codec/format.hpp"  // IWYU pragma: keep
-#include "csv_replay.hpp"
 #include "pacer.hpp"
 #include "qt_reader.hpp"
 

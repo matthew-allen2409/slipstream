@@ -1,4 +1,4 @@
-#include "csv_replay.hpp"
+#include "client_args.hpp"
 
 #include <charconv>
 #include <cstddef>
@@ -32,7 +32,6 @@ std::expected<std::uint16_t, ClientArgsError> parse_port(std::string_view text) 
 std::expected<ClientOptions, ClientArgsError> parse_client_args(std::span<char* const> args) {
     const auto flags = args.subspan(args.empty() ? 0 : 1);
 
-    // Help wins even if other arguments are invalid.
     for (const char* arg : flags) {
         const std::string_view a{arg};
         if (a == "-h" || a == "--help") {

@@ -17,7 +17,7 @@
 #include <type_traits>
 #include <utility>
 
-#include "errors.hpp"
+#include "csv_error.hpp"
 
 namespace slipstream::replay {
 

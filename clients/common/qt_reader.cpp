@@ -14,7 +14,7 @@
 #include "codec/messages.hpp"
 #include "core/fixed_point.hpp"
 #include "core/parse_fixed.hpp"
-#include "errors.hpp"
+#include "csv_error.hpp"
 
 namespace slipstream::replay {
 

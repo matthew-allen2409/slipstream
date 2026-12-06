@@ -6,7 +6,7 @@ slipstream_configure_target(slipstream_alloc_guard)
 
 add_executable(slipstream_tests
     clients/csv_reader_test.cpp
-    clients/csv_replay_test.cpp
+    clients/client_args_test.cpp
     clients/pacer_test.cpp
     clients/qt_reader_test.cpp
     codec/byte_io_test.cpp
