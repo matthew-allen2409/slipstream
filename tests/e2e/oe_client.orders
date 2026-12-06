@@ -1,0 +1,4 @@
+NewOrder{id=1 SYNTH2 status=A side=B 65@248.5300 trade_id=3 ts=34200100000000}
+NewOrder{id=2 SYNTH4 status=A side=S 225@34.2200 trade_id=5 ts=34200250000000}
+NewOrder{id=3 SYNTH4 status=A side=S 325@34.2400 trade_id=6 ts=34200400000000}
+NewOrder{id=4 SYNTH2 status=A side=B 50@248.5300 trade_id=7 ts=34200550000000}

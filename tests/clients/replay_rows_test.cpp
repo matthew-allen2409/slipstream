@@ -170,6 +170,78 @@ TEST(ReplayRows, StopsAtABadRowAndReportsIt) {
     EXPECT_FALSE(result.stopped);
 }
 
+// --- wait hook -------------------------------------------------------------------------------
+
+TEST(ReplayRows, WaitHookReplacesTheSleep) {
+    Replay replay{kMixed};
+    FakeClock clock;
+    Pacer pacer{clock, replay.anchor()};
+    pacer.start();
+    std::vector<FakeClock::time_point> waited;
+    std::vector<std::uint64_t> seen;
+
+    const auto result = replay_rows<Trade>(
+        *replay.reader, pacer, replay.first,
+        [&](const Trade& trade) {
+            seen.push_back(trade.ts_ns);
+            return true;
+        },
+        [&](FakeClock::time_point due) {
+            waited.push_back(due);
+            clock.advance(due - clock.now());  // "wait" without sleeping on the clock
+            return true;
+        });
+
+    EXPECT_EQ(waited, (std::vector{at(100ms), at(400ms)})) << "one wait per trade, at its deadline";
+    EXPECT_TRUE(clock.sleeps.empty()) << "the hook replaces the sleep";
+    EXPECT_EQ(seen, (std::vector{ts(100ms), ts(400ms)}));
+    EXPECT_EQ(result.stats.rows_read, 4U);
+    EXPECT_FALSE(result.stopped);
+}
+
+TEST(ReplayRows, LatenessIsMeasuredWhenTheWaitReturns) {
+    Replay replay{kMixed};
+    FakeClock clock;
+    Pacer pacer{clock, replay.anchor()};
+    pacer.start();
+    const std::vector<nanoseconds> overshoot{300us, 800us};
+    std::size_t calls = 0;
+
+    const auto result = replay_rows<Trade>(
+        *replay.reader, pacer, replay.first, [](const Trade&) { return true; },
+        [&](FakeClock::time_point due) {
+            clock.advance(due - clock.now() + overshoot.at(calls++));
+            return true;
+        });
+
+    EXPECT_EQ(result.stats.max_late, 800us);
+}
+
+TEST(ReplayRows, WaitReturningFalseStopsBeforeTheRowIsHandedOn) {
+    // oe_client's wait returns false when CLOSE arrives: the trade it was waiting for must not
+    // be sent.
+    Replay replay{kMixed};
+    FakeClock clock;
+    Pacer pacer{clock, replay.anchor()};
+    pacer.start();
+    std::vector<std::uint64_t> seen;
+    std::size_t waits = 0;
+
+    const auto result = replay_rows<Trade>(
+        *replay.reader, pacer, replay.first,
+        [&](const Trade& trade) {
+            seen.push_back(trade.ts_ns);
+            return true;
+        },
+        [&](FakeClock::time_point /*due*/) { return ++waits < 2; });
+
+    EXPECT_TRUE(result.stopped);
+    EXPECT_EQ(waits, 2U);
+    EXPECT_EQ(seen, (std::vector{ts(100ms)})) << "the second trade was never handed on";
+    EXPECT_EQ(result.stats.rows_read, 4U);
+    EXPECT_FALSE(result.csv_error.has_value());
+}
+
 TEST(ReplayRows, EmptyFileReplaysNothing) {
     Replay replay{"# only a comment\n"};
     ASSERT_FALSE(replay.first.has_value());

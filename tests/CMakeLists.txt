@@ -11,6 +11,7 @@ add_executable(slipstream_tests
     clients/qt_reader_test.cpp
     clients/replay_session_test.cpp
     clients/replay_rows_test.cpp
+    clients/timespec_test.cpp
     codec/byte_io_test.cpp
     codec/codec_test.cpp
     codec/format_test.cpp
@@ -42,7 +43,8 @@ target_compile_definitions(slipstream_tests PRIVATE
 gtest_discover_tests(slipstream_tests DISCOVERY_MODE PRE_TEST)
 
 # --- End-to-end client tests ---------------------------------------------------------------------
-# test_sink plays slipstream's part: it sends OPEN and prints whatever a client sends.
+# test_sink plays slipstream's part: it sends OPEN, prints whatever a client sends, and can
+# reply with NewOrders, send CLOSE or disconnect (see e2e/test_sink.cpp).
 add_executable(test_sink e2e/test_sink.cpp)
 target_link_libraries(test_sink PRIVATE slipstream::codec slipstream::net)
 slipstream_configure_target(test_sink)
@@ -50,3 +52,7 @@ slipstream_configure_target(test_sink)
 add_test(NAME e2e.md_client
     COMMAND "${CMAKE_CURRENT_SOURCE_DIR}/e2e/md_client_e2e.sh" "${PROJECT_BINARY_DIR}")
 set_tests_properties(e2e.md_client PROPERTIES TIMEOUT 60)
+
+add_test(NAME e2e.oe_client
+    COMMAND "${CMAKE_CURRENT_SOURCE_DIR}/e2e/oe_client_e2e.sh" "${PROJECT_BINARY_DIR}")
+set_tests_properties(e2e.oe_client PROPERTIES TIMEOUT 60)

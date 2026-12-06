@@ -9,6 +9,7 @@
 /// @endcode
 
 #include <format>
+#include <string_view>
 
 #include "codec/messages.hpp"
 #include "core/format.hpp"
@@ -51,5 +52,70 @@ struct std::formatter<slipstream::codec::Trade> : slipstream::codec::detail::NoS
     auto format(const slipstream::codec::Trade& t, std::format_context& ctx) const {
         return std::format_to(ctx.out(), "Trade{{{} ts={} {}@{} aggr={} id={}}}", t.symbol, t.ts_ns,
                               t.qty, t.px, t.aggressor, t.id);
+    }
+};
+
+/// @brief Formats a Side as its wire character ('B', 'S').
+template <>
+struct std::formatter<slipstream::codec::Side> : std::formatter<char> {
+    auto format(slipstream::codec::Side s, std::format_context& ctx) const {
+        return std::formatter<char>::format(static_cast<char>(s), ctx);
+    }
+};
+
+/// @brief Formats an OrderStatus as its wire character ('A', 'R').
+template <>
+struct std::formatter<slipstream::codec::OrderStatus> : std::formatter<char> {
+    auto format(slipstream::codec::OrderStatus s, std::format_context& ctx) const {
+        return std::formatter<char>::format(static_cast<char>(s), ctx);
+    }
+};
+
+/// @brief Formats a SessionState by name: "OPEN", "HALT", "CLOSE" ("?" for an invalid value).
+template <>
+struct std::formatter<slipstream::codec::SessionState> : std::formatter<std::string_view> {
+    auto format(slipstream::codec::SessionState s, std::format_context& ctx) const {
+        using enum slipstream::codec::SessionState;
+        std::string_view name = "?";
+        switch (s) {
+            case Open:
+                name = "OPEN";
+                break;
+            case Halt:
+                name = "HALT";
+                break;
+            case Close:
+                name = "CLOSE";
+                break;
+        }
+        return std::formatter<std::string_view>::format(name, ctx);
+    }
+};
+
+/// @brief Formats a Heartbeat as "Heartbeat{ts=N}".
+template <>
+struct std::formatter<slipstream::codec::Heartbeat> : slipstream::codec::detail::NoSpecFormatter {
+    auto format(const slipstream::codec::Heartbeat& h, std::format_context& ctx) const {
+        return std::format_to(ctx.out(), "Heartbeat{{ts={}}}", h.ts_ns);
+    }
+};
+
+/// @brief Formats a SessionControl as "SessionControl{ts=N STATE}".
+template <>
+struct std::formatter<slipstream::codec::SessionControl>
+    : slipstream::codec::detail::NoSpecFormatter {
+    auto format(const slipstream::codec::SessionControl& s, std::format_context& ctx) const {
+        return std::format_to(ctx.out(), "SessionControl{{ts={} {}}}", s.ts_ns, s.state);
+    }
+};
+
+/// @brief Formats a NewOrder as
+/// "NewOrder{id=N SYM status=C side=C QTY@PX trade_id=N ts=N}".
+template <>
+struct std::formatter<slipstream::codec::NewOrder> : slipstream::codec::detail::NoSpecFormatter {
+    auto format(const slipstream::codec::NewOrder& o, std::format_context& ctx) const {
+        return std::format_to(
+            ctx.out(), "NewOrder{{id={} {} status={} side={} {}@{} trade_id={} ts={}}}",
+            o.client_order_id, o.symbol, o.status, o.side, o.qty, o.limit_px, o.trade_id, o.ts_ns);
     }
 };

@@ -63,7 +63,7 @@ timeout 30 "$md_client" --csv "$fixture" --port "$port" \
     >"$work/client.out" 2>"$work/client.err" ||
     fail "md_client exited with status $?"
 
-wait "$sink_pid" || { sink_pid=""; fail "test_sink exited with status $?"; }
+wait "$sink_pid" || { status=$?; sink_pid=""; fail "test_sink exited with status $status"; }
 sink_pid=""
 
 diff -u "$expected" "$work/received" >"$work/diff" ||

@@ -7,6 +7,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <expected>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -39,6 +40,12 @@ struct UnexpectedMessage {
 struct ReplaySessionError {
     std::variant<net::NetError, codec::DecodeError, UnexpectedMessage> error;
 };
+
+/// @brief A message the server may send to a replay client.
+///
+/// Quote and Trade only travel client → server, so they are not here: next_message() reports
+/// them as UnexpectedMessage.
+using Inbound = std::variant<codec::SessionControl, codec::NewOrder, codec::Heartbeat>;
 
 /// @brief A one-line, human-readable description of @p err, for error messages.
 [[nodiscard]] std::string describe(const ReplaySessionError& err);
@@ -88,14 +95,41 @@ public:
         return {};
     }
 
+    /// @brief The socket's file descriptor, for poll() / ppoll(). Still owned by the session.
+    [[nodiscard]] int native_handle() const noexcept { return m_stream.native_handle(); }
+
+    /// @brief Reads whatever the server has sent into the session's buffer, with one recv().
+    ///
+    /// Blocks until at least one byte arrives, so call it when poll() reports the socket
+    /// readable (POLLIN, POLLHUP or POLLERR). It only buffers bytes; take complete messages out
+    /// with the parser afterwards, as many as there are.
+    ///
+    /// The only place FrameParser::writable() and commit() are used, so the pair cannot be split.
+    /// @pre Every complete frame already buffered has been taken out. Then at most one partial
+    ///      frame remains, which always leaves room to read into. (Otherwise the read buffer
+    ///      could be empty, and recv() into zero bytes returns 0, which looks like PeerClosed.)
+    /// @return Nothing once some bytes are buffered, or the net::NetError from
+    ///   net::TcpStream::recv_some(): PeerClosed when the server has closed and every byte it
+    ///   sent has been read.
+    [[nodiscard]] std::expected<void, ReplaySessionError> receive();
+
+    /// @brief Takes the next complete message out of the bytes receive() has buffered.
+    ///
+    /// Never touches the socket, so it never blocks. Call it in a loop after each receive()
+    /// until it returns nullopt; that also satisfies receive()'s precondition.
+    /// @return
+    ///   - the decoded message;
+    ///   - nullopt if no complete frame is buffered yet (call receive() when the socket is
+    ///     readable, then try again);
+    ///   - codec::DecodeError if the bytes are not a valid frame or body (the session is
+    ///     unusable after this);
+    ///   - UnexpectedMessage for a valid frame the server should never send, such as a Quote.
+    [[nodiscard]] std::expected<std::optional<Inbound>, ReplaySessionError> next_message();
+
+    [[nodiscard]] std::expected<void, ReplaySessionError> shutdown_write();
+
 private:
     explicit ReplaySession(net::TcpStream stream) noexcept : m_stream{std::move(stream)} {}
-
-    /// @brief One recv() straight into the parser's buffer.
-    ///
-    /// The only place writable() and commit() are used, so the pair cannot be split.
-    /// @pre Every complete frame has been drained with next().
-    [[nodiscard]] std::expected<void, ReplaySessionError> receive_more();
 
     net::TcpStream m_stream;
     codec::FrameParser m_parser{};  ///< Kept between calls, so no received bytes are lost.

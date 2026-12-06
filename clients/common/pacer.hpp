@@ -33,11 +33,29 @@ namespace slipstream::replay {
 
             void start() noexcept { m_start = m_clock.now(); }
 
-            std::chrono::nanoseconds wait_until_due(std::chrono::nanoseconds row_ts) {
-                const auto deadline = m_start + (row_ts - m_anchor) / m_speed;
-                m_clock.sleep_until(deadline);
+            /// @brief When a row stamped @p row_ts is due: start() + (row_ts - anchor) / speed.
+            ///
+            /// Only computes; does not wait. For callers that wait some other way than
+            /// sleeping (oe_client waits in ppoll() so it can read the socket meanwhile).
+            /// @pre start() has been called.
+            [[nodiscard]] time_point deadline(std::chrono::nanoseconds row_ts) const noexcept {
+                return m_start + (row_ts - m_anchor) / m_speed;
+            }
 
-                return m_clock.now() - deadline;
+            /// @brief How long after @p due it is now. Negative if @p due is still ahead.
+            [[nodiscard]] std::chrono::nanoseconds lateness(time_point due) const {
+                return m_clock.now() - due;
+            }
+
+            /// @brief Sleeps on the clock until @p due (returns at once if it has passed).
+            void sleep_until(time_point due) { m_clock.sleep_until(due); }
+
+            /// @brief Sleeps until the row stamped @p row_ts is due.
+            /// @return How late the wakeup was (>= 0 unless the clock misbehaves).
+            std::chrono::nanoseconds wait_until_due(std::chrono::nanoseconds row_ts) {
+                const auto due = deadline(row_ts);
+                sleep_until(due);
+                return lateness(due);
             }
 
         private:
