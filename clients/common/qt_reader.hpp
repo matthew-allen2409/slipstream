@@ -15,8 +15,8 @@
 #include <utility>
 #include <variant>
 
+#include "csv_error.hpp"
 #include "csv_reader.hpp"
-#include "errors.hpp"
 
 namespace slipstream::replay {
 

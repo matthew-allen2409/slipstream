@@ -12,7 +12,7 @@
 #include <string_view>
 #include <system_error>
 
-#include "errors.hpp"
+#include "csv_error.hpp"
 
 namespace slipstream::replay {
 /// @brief Prints error kinds by name in gtest failure messages instead of as raw integers.

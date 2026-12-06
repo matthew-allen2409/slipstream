@@ -1,5 +1,5 @@
 add_library(slipstream_replay STATIC
-    common/csv_replay.cpp
+    common/client_args.cpp
     common/qt_reader.cpp
     common/pacer.cpp
 )

@@ -1,7 +1,7 @@
 #pragma once
 
 /// @file
-/// @brief Shared helpers for the CSV replay clients.
+/// @brief Command-line options shared by the replay clients.
 
 #include <cstdint>
 #include <expected>
