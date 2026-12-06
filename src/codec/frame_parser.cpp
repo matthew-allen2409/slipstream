@@ -1,6 +1,7 @@
 #include "codec/frame_parser.hpp"
 
 #include <algorithm>
+#include <cassert>
 #include <cstdint>
 #include <cstring>
 
@@ -39,6 +40,17 @@ void FrameParser::compact() noexcept {
 
 std::size_t FrameParser::buffered() const noexcept {
     return m_end - m_begin;
+}
+
+std::span<std::byte> FrameParser::writable() noexcept {
+    compact();
+    return std::span{m_buf}.subspan(m_end);
+}
+
+void FrameParser::commit(std::size_t n) noexcept {
+    assert(n <= kCapacity - m_end);
+
+    m_end += n;
 }
 
 std::size_t FrameParser::feed(std::span<const std::byte> data) noexcept {

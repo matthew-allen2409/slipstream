@@ -22,7 +22,7 @@
 
 namespace slipstream::net {
 
-/// @brief How hard connect_tcp() keeps trying while nothing is listening yet.
+/// @brief How hard TcpStream::connect() keeps trying while nothing is listening yet.
 ///
 /// Only ECONNREFUSED ("no listener on that port") is retried. Every other failure is returned
 /// straight away. The delay starts at @ref initial_delay and doubles after each failed attempt,
@@ -33,25 +33,9 @@ struct RetryPolicy {
     std::chrono::milliseconds max_delay{1000};     ///< Upper bound on any single sleep.
 };
 
-class TcpStream;
-
-/// @brief Resolves @p host and connects to it, retrying per @p policy.
-///
-/// Every address returned by getaddrinfo() is tried in order on each attempt, each with a fresh
-/// socket. The returned stream has TCP_NODELAY enabled.
-/// @param host A hostname ("localhost") or numeric address ("127.0.0.1").
-/// @param port TCP port, in host byte order.
-/// @return The connected stream, or:
-///   - NetErrorKind::Resolve if the host cannot be resolved;
-///   - NetErrorKind::Other with errno ECONNREFUSED once all attempts have been refused;
-///   - NetErrorKind::Other with the relevant errno for any other failure.
-[[nodiscard]] std::expected<TcpStream, NetError> connect_tcp(std::string_view host,
-                                                             std::uint16_t port,
-                                                             RetryPolicy policy = {});
-
 /// @brief A connected TCP socket. Move-only, and closes on destruction.
 ///
-/// You can only get one from connect_tcp() or TcpListener::accept(), so every TcpStream is
+/// You can only get one from connect() or TcpListener::accept(), so every TcpStream is
 /// connected and has TCP_NODELAY set.
 class TcpStream {
 public:
@@ -60,6 +44,20 @@ public:
     TcpStream(const TcpStream&) = delete;
     TcpStream& operator=(const TcpStream&) = delete;
     ~TcpStream() = default;
+
+    /// @brief Resolves @p host and connects to it, retrying per @p policy.
+    ///
+    /// Every address returned by getaddrinfo() is tried in order on each attempt, each with a
+    /// fresh socket. The returned stream has TCP_NODELAY enabled.
+    /// @param host A hostname ("localhost") or numeric address ("127.0.0.1").
+    /// @param port TCP port, in host byte order.
+    /// @return The connected stream, or:
+    ///   - NetErrorKind::Resolve if the host cannot be resolved;
+    ///   - NetErrorKind::Other with errno ECONNREFUSED once all attempts have been refused;
+    ///   - NetErrorKind::Other with the relevant errno for any other failure.
+    [[nodiscard]] static std::expected<TcpStream, NetError> connect(std::string_view host,
+                                                                    std::uint16_t port,
+                                                                    RetryPolicy policy = {});
 
     /// @brief Writes every byte of @p data, or fails.
     ///
@@ -90,8 +88,6 @@ public:
     [[nodiscard]] int native_handle() const noexcept { return m_fd.get(); }
 
 private:
-    friend std::expected<TcpStream, NetError> connect_tcp(std::string_view, std::uint16_t,
-                                                          RetryPolicy);
     friend class TcpListener;
 
     explicit TcpStream(Fd fd) noexcept : m_fd(std::move(fd)) {}

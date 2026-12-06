@@ -28,7 +28,6 @@ inline void PrintTo(NetErrorKind kind, std::ostream* os) { *os << to_string(kind
 namespace {
 
 using namespace std::chrono_literals;
-using slipstream::net::connect_tcp;
 using slipstream::net::NetErrorKind;
 using slipstream::net::RetryPolicy;
 using slipstream::net::TcpListener;
@@ -58,7 +57,7 @@ std::uint16_t unused_port() {
 /// Connects a client to @p listener and accepts it. Because connect() completes in the kernel's
 /// listen backlog before accept() is called, no thread is needed.
 std::pair<TcpStream, TcpStream> connected_pair(TcpListener& listener) {
-    auto client = connect_tcp(kLoopback, listener.port(), kFastFail);
+    auto client = TcpStream::connect(kLoopback, listener.port(), kFastFail);
     EXPECT_TRUE(client.has_value());
     auto server = listener.accept();
     EXPECT_TRUE(server.has_value());
@@ -108,23 +107,23 @@ TEST(TcpListener, BindToPortInUseFails) {
     EXPECT_EQ(second.error().errno_value, EADDRINUSE);
 }
 
-// --- connect_tcp -----------------------------------------------------------------------------
+// --- TcpStream::connect ----------------------------------------------------------------------
 
-TEST(ConnectTcp, ConnectsToListener) {
+TEST(TcpStreamConnect, ConnectsToListener) {
     auto listener = listen_any_port();
     auto [client, server] = connected_pair(listener);
     EXPECT_GE(client.native_handle(), 0);
     EXPECT_GE(server.native_handle(), 0);
 }
 
-TEST(ConnectTcp, ResolvesHostnames) {
+TEST(TcpStreamConnect, ResolvesHostnames) {
     auto listener = TcpListener::bind("localhost", 0);
     ASSERT_TRUE(listener.has_value());
-    const auto client = connect_tcp("localhost", listener->port(), kFastFail);
+    const auto client = TcpStream::connect("localhost", listener->port(), kFastFail);
     EXPECT_TRUE(client.has_value());
 }
 
-TEST(ConnectTcp, SetsNoDelay) {
+TEST(TcpStreamConnect, SetsNoDelay) {
     auto listener = listen_any_port();
     auto [client, server] = connected_pair(listener);
     for (const TcpStream* s : {&client, &server}) {
@@ -135,10 +134,10 @@ TEST(ConnectTcp, SetsNoDelay) {
     }
 }
 
-TEST(ConnectTcp, GivesUpAfterMaxAttempts) {
+TEST(TcpStreamConnect, GivesUpAfterMaxAttempts) {
     const auto port = unused_port();
     const auto start = std::chrono::steady_clock::now();
-    const auto client = connect_tcp(kLoopback, port, kFastFail);
+    const auto client = TcpStream::connect(kLoopback, port, kFastFail);
     const auto elapsed = std::chrono::steady_clock::now() - start;
 
     ASSERT_FALSE(client.has_value());
@@ -149,13 +148,13 @@ TEST(ConnectTcp, GivesUpAfterMaxAttempts) {
     EXPECT_LT(elapsed, 1s);
 }
 
-TEST(ConnectTcp, BackoffDoublesFromInitialDelay) {
+TEST(TcpStreamConnect, BackoffDoublesFromInitialDelay) {
     // Sleeps should be 1 + 2 + 4 = 7 ms. Bugs such as always sleeping max_delay, or never
     // growing the delay, push this into seconds.
     const auto port = unused_port();
     const RetryPolicy policy{.max_attempts = 4, .initial_delay = 1ms, .max_delay = 1s};
     const auto start = std::chrono::steady_clock::now();
-    const auto client = connect_tcp(kLoopback, port, policy);
+    const auto client = TcpStream::connect(kLoopback, port, policy);
     const auto elapsed = std::chrono::steady_clock::now() - start;
 
     ASSERT_FALSE(client.has_value());
@@ -163,7 +162,7 @@ TEST(ConnectTcp, BackoffDoublesFromInitialDelay) {
     EXPECT_LT(elapsed, 200ms);
 }
 
-TEST(ConnectTcp, RetriesUntilListenerAppears) {
+TEST(TcpStreamConnect, RetriesUntilListenerAppears) {
     const auto port = unused_port();
     std::jthread late_server([port] {
         std::this_thread::sleep_for(200ms);
@@ -174,13 +173,13 @@ TEST(ConnectTcp, RetriesUntilListenerAppears) {
     });
 
     const RetryPolicy patient{.max_attempts = 50, .initial_delay = 10ms, .max_delay = 50ms};
-    const auto client = connect_tcp(kLoopback, port, patient);
+    const auto client = TcpStream::connect(kLoopback, port, patient);
     EXPECT_TRUE(client.has_value());
 }
 
-TEST(ConnectTcp, UnresolvableHostIsResolveError) {
+TEST(TcpStreamConnect, UnresolvableHostIsResolveError) {
     // .invalid is reserved (RFC 6761) and never resolves.
-    const auto client = connect_tcp("no-such-host.invalid", 9000, kFastFail);
+    const auto client = TcpStream::connect("no-such-host.invalid", 9000, kFastFail);
     ASSERT_FALSE(client.has_value());
     EXPECT_EQ(client.error().kind, NetErrorKind::Resolve);
     EXPECT_NE(client.error().errno_value, 0);
