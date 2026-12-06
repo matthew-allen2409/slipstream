@@ -9,6 +9,7 @@ add_executable(slipstream_tests
     clients/client_args_test.cpp
     clients/pacer_test.cpp
     clients/qt_reader_test.cpp
+    clients/replay_rows_test.cpp
     codec/byte_io_test.cpp
     codec/codec_test.cpp
     codec/format_test.cpp
