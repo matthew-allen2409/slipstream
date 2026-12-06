@@ -8,34 +8,16 @@
 #include <cstddef>
 #include <vector>
 
+#include "support/fake_clock.hpp"
+
 namespace {
 
 using namespace std::chrono_literals;
 using slipstream::replay::Pacer;
 using slipstream::replay::ReplayClock;
 using slipstream::replay::SteadyClock;
+using slipstream::test::FakeClock;
 using std::chrono::nanoseconds;
-
-/// @brief A clock the test controls, so timing tests need no real sleeping.
-///
-/// sleep_until() records each deadline it is asked for and jumps time forward to it. It never
-/// moves time backwards: Pacer calls sleep_until() even for rows that are already overdue, and a
-/// fake that set `now = deadline` would rewind time there and corrupt the lateness it reports.
-struct FakeClock {
-    using time_point = std::chrono::steady_clock::time_point;
-    static constexpr bool is_steady = true;
-
-    time_point current{};
-    std::vector<time_point> sleeps;
-
-    [[nodiscard]] time_point now() const noexcept { return current; }
-    void sleep_until(time_point deadline) {
-        sleeps.push_back(deadline);
-        current = std::max(current, deadline);
-    }
-    /// @brief Simulates time passing outside the pacer (e.g. a slow send()).
-    void advance(nanoseconds by) noexcept { current += by; }
-};
 
 /// @brief Same as FakeClock but declares itself not steady, like std::chrono::system_clock.
 struct NotSteadyClock {
