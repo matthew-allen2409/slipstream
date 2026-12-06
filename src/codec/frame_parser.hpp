@@ -19,14 +19,17 @@ struct Frame {
     MsgType type;  ///< Message type from the header.
     /// @brief The message body: a view into the parser's buffer, not a copy.
     ///
-    /// Valid until the next call to FrameParser::feed() or FrameParser::next(); decode or copy it
-    /// before then.
+    /// Valid until the next call to FrameParser::feed(), FrameParser::writable() or
+    /// FrameParser::next(); decode or copy it before then.
     std::span<const std::byte> body;
 };
 
 /// @brief Reassembles frames from a TCP byte stream. One instance per connection.
 ///
-/// Usage: feed() the bytes from each recv(), then call next() until it returns std::nullopt.
+/// Usage: get bytes in, then call next() until it returns std::nullopt. There are two ways in:
+/// - feed(): copies bytes the caller already has.
+/// - writable() + commit(): recv() writes straight into the parser's buffer, with no extra copy.
+///
 /// Never allocates; the buffer is a fixed-size member.
 class FrameParser {
 public:
@@ -43,6 +46,23 @@ public:
     /// with next() and feeds the remainder.
     /// @return How many bytes were accepted.
     [[nodiscard]] std::size_t feed(std::span<const std::byte> data) noexcept;
+
+    /// @brief The free space at the end of the buffer, for recv() to write into directly.
+    ///
+    /// Compacts the buffer first, so the span covers all free space. That moves the buffered
+    /// bytes, so any Frame returned earlier is invalidated. Follow with commit(), with no other
+    /// call on this parser in between.
+    ///
+    /// Empty only if the buffer is full of unconsumed bytes, which cannot happen if the caller
+    /// drains next() before each read.
+    [[nodiscard]] std::span<std::byte> writable() noexcept;
+
+    /// @brief Marks the first @p n bytes of the last writable() span as received.
+    ///
+    /// The bytes in that span are not seen by next() until they are committed.
+    /// @pre @p n <= the size of the span the last writable() call returned, with no other call
+    ///      on this parser since. Checked by assert() in debug builds.
+    void commit(std::size_t n) noexcept;
 
     /// @brief Extracts the next complete frame, if one is buffered.
     ///

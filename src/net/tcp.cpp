@@ -140,8 +140,8 @@ std::expected<std::uint16_t, NetError> local_port(const Fd& fd) {
 
 }  // namespace
 
-std::expected<TcpStream, NetError> connect_tcp(std::string_view host, std::uint16_t port,
-                                               RetryPolicy policy) {
+std::expected<TcpStream, NetError> TcpStream::connect(std::string_view host, std::uint16_t port,
+                                                      RetryPolicy policy) {
     auto addrs = resolve(host, port, 0);
     if (!addrs) {
         return std::unexpected{addrs.error()};

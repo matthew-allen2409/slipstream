@@ -435,6 +435,179 @@ TEST(FrameParser, FeedStopsWhenBufferIsFull) {
     EXPECT_EQ(got, expected_frames(frames));
 }
 
+// ---- writable() + commit(): recv() straight into the buffer ----------------------------------
+
+// Copies up to `n` bytes of `data` into writable() and commits them, as recv_some() would.
+// Returns how many bytes were written.
+std::size_t write_some(FrameParser& parser, std::span<const std::byte> data, std::size_t n) {
+    const auto space = parser.writable();
+    const std::size_t count = std::min({n, data.size(), space.size()});
+    std::copy_n(data.begin(), count, space.begin());
+    parser.commit(count);
+    return count;
+}
+
+TEST(FrameParser, WritableOnAnEmptyParserIsTheWholeBuffer) {
+    FrameParser parser;
+    EXPECT_EQ(parser.writable().size(), FrameParser::kCapacity);
+}
+
+TEST(FrameParser, CommittedBytesAreParsed) {
+    const auto frames = one_of_each();
+    const auto stream = concat(frames);
+
+    FrameParser parser;
+    ASSERT_EQ(write_some(parser, stream, stream.size()), stream.size());
+    EXPECT_EQ(parser.buffered(), stream.size());
+    EXPECT_EQ(drain(parser), expected_frames(frames));
+    EXPECT_EQ(parser.buffered(), 0u);
+}
+
+TEST(FrameParser, UncommittedBytesAreInvisible) {
+    const auto frame = one_of_each()[0];
+
+    FrameParser parser;
+    const auto space = parser.writable();
+    std::copy(frame.begin(), frame.end(), space.begin());  // written, but not committed
+
+    EXPECT_EQ(parser.buffered(), 0u);
+    const auto result = parser.next();
+    ASSERT_TRUE(result.has_value());
+    EXPECT_FALSE(result->has_value()) << "next() must not see bytes that were never committed";
+
+    parser.commit(frame.size());
+    EXPECT_EQ(drain(parser), expected_frames({frame}));
+}
+
+TEST(FrameParser, CommitZeroChangesNothing) {
+    FrameParser parser;
+    parser.commit(0);
+    EXPECT_EQ(parser.buffered(), 0u);
+    EXPECT_EQ(parser.writable().size(), FrameParser::kCapacity);
+}
+
+// recv() is allowed to fill the whole span it is given; committing all of it must be accepted.
+TEST(FrameParser, CommittingTheWholeSpanIsAllowed) {
+    const auto frames = mixed_frames(300);
+    const auto stream = concat(frames);
+    ASSERT_GT(stream.size(), FrameParser::kCapacity);
+
+    FrameParser parser;
+    const auto space = parser.writable();
+    ASSERT_EQ(space.size(), FrameParser::kCapacity);
+    std::copy_n(stream.begin(), space.size(), space.begin());
+    parser.commit(space.size());
+    EXPECT_EQ(parser.buffered(), FrameParser::kCapacity);
+
+    // Everything still comes out in order once the rest of the stream follows.
+    auto got = drain(parser);
+    std::span<const std::byte> rest = std::span(stream).subspan(FrameParser::kCapacity);
+    while (!rest.empty()) {
+        rest = rest.subspan(write_some(parser, rest, rest.size()));
+        const auto out = drain(parser);
+        got.insert(got.end(), out.begin(), out.end());
+    }
+    EXPECT_EQ(got, expected_frames(frames));
+}
+
+// A partial frame left over after draining is moved to the front, so writable() offers all the
+// remaining space and the frame completes correctly.
+TEST(FrameParser, WritableCompactsALeftoverPartialFrame) {
+    const auto frames = one_of_each();
+    const Bytes& partial = frames[1];
+    const std::size_t half = partial.size() / 2;
+
+    Bytes first_chunk = frames[0];
+    first_chunk.insert(first_chunk.end(), partial.begin(),
+                       partial.begin() + static_cast<std::ptrdiff_t>(half));
+
+    FrameParser parser;
+    ASSERT_EQ(write_some(parser, first_chunk, first_chunk.size()), first_chunk.size());
+    EXPECT_EQ(drain(parser), expected_frames({frames[0]}));
+    ASSERT_EQ(parser.buffered(), half);
+
+    EXPECT_EQ(parser.writable().size(), FrameParser::kCapacity - half)
+        << "writable() should reclaim the space of the frame already consumed";
+
+    const std::span<const std::byte> rest = std::span(partial).subspan(half);
+    ASSERT_EQ(write_some(parser, rest, rest.size()), rest.size());
+    EXPECT_EQ(drain(parser), expected_frames({partial}));
+    EXPECT_EQ(parser.buffered(), 0u);
+}
+
+TEST(FrameParser, FrameSplitAcrossCommitsAtEveryByteBoundary) {
+    for (const auto& frame : one_of_each()) {
+        SCOPED_TRACE("msg_type " +
+                     std::to_string(std::to_integer<int>(frame.at(header::msg_type))));
+        const std::span<const std::byte> bytes(frame);
+
+        for (std::size_t split = 1; split < frame.size(); ++split) {
+            FrameParser parser;
+            ASSERT_EQ(write_some(parser, bytes, split), split);
+            EXPECT_TRUE(drain(parser).empty()) << "frame returned after " << split << " bytes";
+
+            ASSERT_EQ(write_some(parser, bytes.subspan(split), frame.size()), frame.size() - split);
+            EXPECT_EQ(drain(parser), expected_frames({frame})) << "split at " << split;
+        }
+    }
+}
+
+// recv() returns however many bytes happen to be available. Random amounts through
+// writable()/commit() must give the same frames as the whole stream at once.
+TEST(FrameParser, RandomCommitSizesMatchWholeStream) {
+    const auto frames = mixed_frames(600);
+    const auto stream = concat(frames);
+    ASSERT_GT(stream.size(), 4 * FrameParser::kCapacity);
+
+    std::mt19937 rng(20261205);  // fixed seed: failures are reproducible
+    std::uniform_int_distribution<std::size_t> chunk_size(1, 300);
+
+    FrameParser parser;
+    std::vector<Parsed> got;
+    std::span<const std::byte> rest(stream);
+    while (!rest.empty()) {
+        rest = rest.subspan(write_some(parser, rest, chunk_size(rng)));
+        const auto out = drain(parser);
+        got.insert(got.end(), out.begin(), out.end());
+    }
+
+    ASSERT_EQ(got.size(), frames.size());
+    EXPECT_EQ(got, expected_frames(frames));
+    EXPECT_EQ(parser.buffered(), 0u);
+}
+
+TEST(FrameParser, FeedAndCommitCanBeMixed) {
+    const auto frames = one_of_each();
+    const auto stream = concat(frames);
+    const std::span<const std::byte> bytes(stream);
+    const std::size_t third = stream.size() / 3;
+
+    FrameParser parser;
+    std::vector<Parsed> got;
+    ASSERT_EQ(parser.feed(bytes.first(third)), third);
+    auto out = drain(parser);
+    got.insert(got.end(), out.begin(), out.end());
+
+    ASSERT_EQ(write_some(parser, bytes.subspan(third), third), third);
+    out = drain(parser);
+    got.insert(got.end(), out.begin(), out.end());
+
+    const auto last = bytes.subspan(2 * third);
+    ASSERT_EQ(parser.feed(last), last.size());
+    out = drain(parser);
+    got.insert(got.end(), out.begin(), out.end());
+
+    EXPECT_EQ(got, expected_frames(frames));
+}
+
+#ifndef NDEBUG
+TEST(FrameParserDeathTest, CommittingMoreThanWritableAsserts) {
+    FrameParser parser;
+    const std::size_t space = parser.writable().size();
+    EXPECT_DEATH(parser.commit(space + 1), "");
+}
+#endif
+
 // ---- bad headers -----------------------------------------------------------------------------
 
 TEST(FrameParser, RejectsWrongVersion) {
