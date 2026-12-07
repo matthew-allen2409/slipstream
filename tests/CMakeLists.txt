@@ -17,17 +17,23 @@ add_executable(slipstream_tests
     codec/format_test.cpp
     codec/frame_parser_test.cpp
     codec/wire_test.cpp
+    app/config_test.cpp
     core/fixed_point_test.cpp
     core/format_test.cpp
     core/int128_test.cpp
+    core/notional_test.cpp
     core/parse_fixed_test.cpp
     core/symbol_test.cpp
+    engine/engine_test.cpp
+    net/connection_test.cpp
     net/fd_test.cpp
+    net/format_test.cpp
     net/tcp_test.cpp
     support/alloc_guard_test.cpp)
 
 target_link_libraries(slipstream_tests PRIVATE
     slipstream_alloc_guard
+    slipstream::cli
     slipstream::codec
     slipstream::engine
     slipstream::net

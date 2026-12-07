@@ -249,16 +249,28 @@ std::expected<TcpListener, NetError> TcpListener::bind(std::string_view host,
     return TcpListener{std::move(*fd), *bound_port};
 }
 
-std::expected<TcpStream, NetError> TcpListener::accept() {
-    int raw = -1;
-    do {
-        raw = ::accept4(m_fd.get(), nullptr, nullptr, SOCK_CLOEXEC);
-    } while (raw == -1 && errno == EINTR);
-
-    Fd fd{raw};
-    if (!fd) {
-        return std::unexpected{from_errno(errno)};
+std::expected<TcpStream, NetError> TcpListener::accept(Blocking mode) {
+    int flags = SOCK_CLOEXEC;
+    if (mode == Blocking::No) {
+        flags |= SOCK_NONBLOCK;  // set atomically on the new socket: no window where it blocks
     }
+
+    int raw = -1;
+    int err = 0;
+    do {
+        raw = ::accept4(m_fd.get(), nullptr, nullptr, flags);
+        err = errno;  // saved straight away: anything that runs next may overwrite errno
+    } while (raw == -1 && err == EINTR);
+
+    if (raw == -1) {
+        // The queued client reset before we accepted it. Nothing is waiting now, the same as
+        // EAGAIN, so report it the same way rather than as a failure.
+        if (err == ECONNABORTED) {
+            return std::unexpected{NetError{.kind = NetErrorKind::WouldBlock, .errno_value = err}};
+        }
+        return std::unexpected{from_errno(err)};
+    }
+    Fd fd{raw};
 
     auto result = set_nodelay(fd);
     if (!result) {

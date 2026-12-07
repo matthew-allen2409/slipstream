@@ -3,6 +3,9 @@
 #include <span>
 
 #include "app/config.hpp"
+#include "app/server.hpp"
+
+using namespace slipstream;
 
 int main(int argc, char** argv) {
     const auto config =
@@ -16,6 +19,6 @@ int main(int argc, char** argv) {
         std::print(stderr, "{}", slipstream::app::usage());
         return 2;
     }
-    // TODO(M2): construct EventLoop + Engine and run.
-    return 0;
+
+    return app::run_server(*config);
 }

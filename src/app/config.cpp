@@ -24,6 +24,9 @@ std::expected<Config, ConfigError> parse_args(std::span<char* const> args) {
                                                .message = {}});
         }
     }
+    if (args.size() <= 1) {
+        return Config{};  // no options: every default (MD on 127.0.0.1:14200, OE on :14300)
+    }
     // TODO(M2): parse and validate every flag, converting decimals to fixed point without floats.
     return std::unexpected(ConfigError{.kind = ConfigError::Kind::Invalid,
                                        .message = "argument parsing is not implemented yet"});

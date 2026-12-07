@@ -110,6 +110,13 @@ Start the engine, then the two replay clients (in separate terminals):
 ./build/release/clients/oe_client --port 14300
 ```
 
+Or run all three together, with the output interleaved:
+
+```sh
+./run.sh --build                              # full data/QandT.csv, replayed in real time
+./run.sh --csv tests/e2e/oe_client.csv        # a short fixture, under a second
+```
+
 The clients replay `data/QandT.csv` by default; pass `--csv PATH` to use another file. Once both
 clients are connected, the engine signals the start of the session and both begin replaying on a
 shared clock. Run any binary with `--help` for the full list of options.
@@ -135,6 +142,76 @@ shared clock. Run any binary with `--help` for the full list of options.
 
 This builds the `bench` preset, records basic machine information, and runs the engine
 microbenchmarks pinned to a single core.
+
+## Assumptions
+
+The spec leaves some questions open or answers them inconsistently. Each decision is recorded
+here, and code cites them as "README Assumption N".
+
+**Wire format and data**
+
+1. **Body sizes.** The spec gives Trade = 49 bytes and NewOrder = 42 bytes, but its field tables
+   add up to **41** and **50**. This implementation follows the field tables (`codec/wire.hpp`).
+2. **VWAP definition.** The spec's worked example: each quote's VWAP is
+   `(bid_qty·bid_px + ask_qty·ask_px) / (bid_qty + ask_qty)`, and the rolling VWAP is the
+   **mean of the per-quote VWAPs** in the window. Trades never enter VWAP. §2 mentions "trade
+   prints", but the worked example and §1 compute VWAP from quotes, and there are no market
+   trades in the data. This is not textbook `Σ(px·qty) / Σqty`.
+3. **Participation window.** The CLI table says "cumulative since start"; the worked example uses
+   the rolling window. _Open: decided in M3._
+4. **Warm-up vs. always-reply.** §2.2 says send nothing before warm-up; M3 says every trade gets an
+   `A`/`R`. _Open: decided in M3._
+5. **Cross-socket ordering.** MD and OE are independent streams; a trade is evaluated against the
+   book and VWAP as they stand when the trade arrives.
+6. **Timestamps.** `ts_ns` is "nanoseconds since the Unix epoch", but the CSV has only
+   `HH:MM:SS.mmm`. Times are taken as that time on 1970-01-01 UTC; there is no `--date` flag.
+   Only differences between timestamps matter.
+7. **Prices.** Decimal prices become fixed point ×10,000 with no floating point. A price with more
+   than 4 decimal places is rejected as a bad row rather than rounded (the supplied file has
+   none).
+8. **Aggressor.** The CSV's `Aggressor` column (missing from §5's sample) is authoritative for
+   trades. A blank aggressor on a trade becomes `'?'` (Unknown); quotes leave it blank.
+
+**Clients and session**
+
+9. **Symbols.** The clients send every symbol in the file; `slipstream` filters to `--symbol`,
+   counting and dropping the rest before they reach the book or VWAP.
+10. **Shared replay clock.** Both clients replay against the **first row of the file**, not their
+    own first row (per §2's example, the OE client sends its first trade 500 ms after start).
+    The clock starts when the client receives `SessionControl{OPEN}` from `slipstream`, not at
+    connect time, so both clients start together however long the other took to connect.
+11. **Client networking in M1.** M1 says "nothing related to sockets", yet the clients must
+    connect to send. The clients use blocking sockets: the MD client only connects, waits for
+    OPEN and sends; the OE client waits in `ppoll` between trades so it can print replies, and
+    half-closes at end of file so late replies aren't lost.
+12. **Listen addresses.** §2.1 describes `--md-host/--md-port` and `--oe-host/--oe-port` as the
+    clients' addresses, but `slipstream` is the side that binds and listens (M2), so they are
+    its listen addresses.
+13. **Startup and teardown.** `slipstream` accepts one MD and one OE connection, in either order;
+    further connections are refused. Once both are connected it sends OPEN to both. When either
+    client disconnects, it closes the other connection and prints its report.
+
+**Rolling VWAP**
+
+14. **Feed time.** The window runs on feed time, not wall time: "now" is the `ts_ns` of the latest
+    `--symbol` quote, and the window holds quotes with `ts_ns > now − vwap_window` (a quote
+    exactly one window old has expired, matching §10's eviction loop).
+15. **Zero quantity cancels.** A zero `bid_qty` empties the bid side of the L1 book (its price is
+    ignored); likewise for the ask. A zero price with a non-zero quantity is a valid price. In
+    the per-quote VWAP a cancelled side contributes nothing, which the formula does naturally.
+    A quote with **both** sides zero empties the book and has no VWAP, so it is not added to
+    the window.
+16. **Arithmetic and rounding.** Each per-quote VWAP is computed in 128-bit integers
+    (`core::Notional`; `qty·px` cannot overflow for any `u32` quantity and `i64` price) and
+    rounded half away from zero to the ×10,000 grid. The window keeps a 128-bit sum of those,
+    and the mean is rounded once more when read. Two roundings put the result within about
+    0.0001 of the exact value, far below what a basis-point band can detect. (An exact running
+    mean of ratios isn't possible: `Σn / Σd` is textbook VWAP, a different number.)
+17. **Window capacity: fail closed.** The window is a fixed ring buffer of 4,096 quotes,
+    allocated once. In `data/QandT.csv` the most quotes of one symbol in any window is 32 (30 s)
+    or 212 (300 s), and no symbol has more than 2,142 quotes in the whole hour, so even a
+    full-hour window fits. If a window ever overflows, `slipstream` stops with an error rather
+    than evicting early: a VWAP over a silently truncated window is worse than none.
 
 ## Performance metrics
 

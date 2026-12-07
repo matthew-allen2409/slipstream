@@ -1,7 +1,7 @@
 # Headers live beside their sources; includes are rooted at src/ (e.g. "codec/wire.hpp").
 set(SLIPSTREAM_INCLUDE_DIR "${PROJECT_SOURCE_DIR}/src")
 
-# --- core: fixed point, symbol, int128, ring window (header-only) -----------------------------
+# --- core: fixed point, symbol, int128, notional, ring window (header-only) -----------------------------
 add_library(slipstream_core INTERFACE)
 add_library(slipstream::core ALIAS slipstream_core)
 target_include_directories(slipstream_core INTERFACE "${SLIPSTREAM_INCLUDE_DIR}")
@@ -20,7 +20,7 @@ target_link_libraries(slipstream_engine PUBLIC slipstream::core slipstream::code
 slipstream_configure_target(slipstream_engine)
 
 # --- net: sockets, epoll loop, transports -----------------------------------------------------
-add_library(slipstream_net STATIC net/fd.cpp net/tcp.cpp)
+add_library(slipstream_net STATIC net/connection.cpp net/fd.cpp net/tcp.cpp)
 add_library(slipstream::net ALIAS slipstream_net)
 target_link_libraries(slipstream_net PUBLIC slipstream::codec)
 slipstream_configure_target(slipstream_net)
@@ -37,7 +37,7 @@ add_library(slipstream::cli ALIAS slipstream_cli)
 target_link_libraries(slipstream_cli PUBLIC slipstream::engine)
 slipstream_configure_target(slipstream_cli)
 
-add_executable(slipstream app/main.cpp)
+add_executable(slipstream app/main.cpp app/server.cpp)
 target_link_libraries(slipstream PRIVATE
     slipstream::cli slipstream::engine slipstream::net slipstream::perf)
 slipstream_configure_target(slipstream)

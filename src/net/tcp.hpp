@@ -28,9 +28,9 @@ namespace slipstream::net {
 /// straight away. The delay starts at @ref initial_delay and doubles after each failed attempt,
 /// up to @ref max_delay.
 struct RetryPolicy {
-    int max_attempts = 20;                         ///< Total connect attempts, including the first.
-    std::chrono::milliseconds initial_delay{50};   ///< Sleep after the first refused attempt.
-    std::chrono::milliseconds max_delay{1000};     ///< Upper bound on any single sleep.
+    int max_attempts = 20;                        ///< Total connect attempts, including the first.
+    std::chrono::milliseconds initial_delay{50};  ///< Sleep after the first refused attempt.
+    std::chrono::milliseconds max_delay{1000};    ///< Upper bound on any single sleep.
 };
 
 /// @brief A connected TCP socket. Move-only, and closes on destruction.
@@ -95,6 +95,12 @@ private:
     Fd m_fd;
 };
 
+/// @brief Whether a socket's calls wait (Yes) or return NetErrorKind::WouldBlock at once (No).
+///
+/// Non-blocking sockets are for event loops (epoll), where nothing but the wait for events may
+/// block. Only use send_all() on a blocking stream.
+enum class Blocking : std::uint8_t { Yes, No };
+
 /// @brief A listening TCP socket that hands out connected TcpStreams.
 class TcpListener {
 public:
@@ -118,10 +124,16 @@ public:
     /// @brief The port actually bound (the OS-chosen one if 0 was requested), in host byte order.
     [[nodiscard]] std::uint16_t port() const noexcept { return m_port; }
 
-    /// @brief Blocks until a client connects, then returns its stream with TCP_NODELAY set.
+    /// @brief Accepts one pending connection and returns its stream, with TCP_NODELAY set.
     ///
-    /// Retries EINTR.
-    [[nodiscard]] std::expected<TcpStream, NetError> accept();
+    /// Blocks until a client connects, unless the listening socket itself is non-blocking: then
+    /// it returns NetErrorKind::WouldBlock when no client is waiting. That includes a client
+    /// that reset while still queued (ECONNABORTED), so after epoll reports the listener
+    /// readable, WouldBlock just means "go back to waiting". Retries EINTR.
+    ///
+    /// @param mode Whether the **returned stream** is non-blocking. It does not change how this
+    ///   call waits; that depends on the listener.
+    [[nodiscard]] std::expected<TcpStream, NetError> accept(Blocking mode = Blocking::Yes);
 
     /// @brief The raw listening descriptor, for waiting on with poll() or epoll.
     [[nodiscard]] int native_handle() const noexcept { return m_fd.get(); }

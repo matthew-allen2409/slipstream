@@ -25,23 +25,38 @@ enum class RejectReason : std::uint8_t {
 /// @return 0=none, 1=risk, 2=price, 3=size, 4=throttle.
 [[nodiscard]] constexpr std::uint8_t to_reason_code(RejectReason r) noexcept {
     switch (r) {
-        case RejectReason::None: return 0;
+        case RejectReason::None:
+            return 0;
         case RejectReason::WarmUp:
         case RejectReason::Halted:
         case RejectReason::NoBook:
-        case RejectReason::Participation: return 1;
-        case RejectReason::Band: return 2;
-        case RejectReason::MaxQuantity: return 3;
+        case RejectReason::Participation:
+            return 1;
+        case RejectReason::Band:
+            return 2;
+        case RejectReason::MaxQuantity:
+            return 3;
     }
     return 0;
 }
 
+/// @brief What the engine concluded about a trade.
+enum class Verdict : std::uint8_t {
+    Discarded,  ///< Not for --symbol: counted and dropped, never answered (README Assumption 9).
+    Undecided,  ///< For --symbol, but not evaluated: M2 has no decision logic yet.
+    Accepted,   ///< Passed every gate.
+    Rejected,   ///< Failed a gate; Decision::reason says which.
+};
+
 /// @brief Result of evaluating a trade.
 struct Decision {
-    RejectReason reason = RejectReason::None;  ///< None if accepted.
+    Verdict verdict = Verdict::Undecided;      ///< The outcome.
+    RejectReason reason = RejectReason::None;  ///< Why, if Rejected; None otherwise.
 
     /// @brief True if the trade passed every gate.
-    [[nodiscard]] constexpr bool accepted() const noexcept { return reason == RejectReason::None; }
+    [[nodiscard]] constexpr bool accepted() const noexcept { return verdict == Verdict::Accepted; }
+
+    bool operator==(const Decision&) const noexcept = default;
 };
 
 }  // namespace slipstream::engine
