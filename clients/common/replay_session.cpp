@@ -1,9 +1,6 @@
 #include "replay_session.hpp"
 
-#include <netdb.h>
-
 #include <cassert>
-#include <cstring>
 #include <format>
 #include <optional>
 #include <span>
@@ -12,19 +9,17 @@
 #include <utility>
 #include <variant>
 
+#include "net/format.hpp"
+
 namespace slipstream::replay {
 
 namespace {
 
 std::string describe_net(const net::NetError& err) {
-    switch (err.kind) {
-        case net::NetErrorKind::PeerClosed:
-            return "server closed the connection";
-        case net::NetErrorKind::Resolve:
-            return std::format("cannot resolve host: {}", ::gai_strerror(err.errno_value));
-        default:
-            return std::format("{}: {}", net::to_string(err.kind), std::strerror(err.errno_value));
+    if (err.kind == net::NetErrorKind::PeerClosed) {
+        return "server closed the connection";
     }
+    return std::format("{}", err);
 }
 
 using InboundResult = std::expected<std::optional<Inbound>, ReplaySessionError>;

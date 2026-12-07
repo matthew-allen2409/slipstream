@@ -9,6 +9,7 @@
 #include <string>
 #include <string_view>
 
+#include "core/symbol.hpp"
 #include "engine/engine.hpp"
 
 namespace slipstream::app {
@@ -24,7 +25,8 @@ struct Endpoint {
 
 /// @brief Fully parsed and validated startup configuration.
 struct Config {
-    engine::EngineConfig engine;                      ///< Engine thresholds.
+    /// Engine thresholds. The symbol defaults to SYNTH1 until --symbol is parsed.
+    engine::EngineConfig engine{.symbol = *core::Symbol::from_string("SYNTH1")};
     Endpoint md{.host = "127.0.0.1", .port = 14200};  ///< Market data listen address.
     Endpoint oe{.host = "127.0.0.1", .port = 14300};  ///< Order entry listen address.
     Transport transport = Transport::Tcp;             ///< Feed transport.
@@ -42,6 +44,8 @@ struct ConfigError {
 
 /// @brief Parses the program arguments into a Config.
 /// @param args argv as a span, including the program name at index 0.
+/// With no options, returns a default Config (see the member initialisers). Flag parsing is not
+/// implemented yet, so any option other than --help is reported as Invalid.
 /// @return The config, or a ConfigError if help was requested or an argument is invalid.
 [[nodiscard]] std::expected<Config, ConfigError> parse_args(std::span<char* const> args);
 

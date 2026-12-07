@@ -1,7 +1,7 @@
 #pragma once
 
 /// @file
-/// @brief The trading decision engine and its output interface.
+/// @brief The trading decision engine.
 
 #include <cstdint>
 
@@ -23,40 +23,54 @@ struct EngineConfig {
     std::uint32_t warmup_min_quotes = 10;     ///< Quotes required before trading.
 };
 
-/// @brief Receives the engine's outputs.
-///
-/// Implemented by the transport layer (or a test double), so the engine never sees a socket. That
-/// is the dependency inversion the spec asks for.
-class IOrderSink {
-public:
-    IOrderSink() = default;
-    IOrderSink(const IOrderSink&) = delete;
-    IOrderSink& operator=(const IOrderSink&) = delete;
-    IOrderSink(IOrderSink&&) = delete;
-    IOrderSink& operator=(IOrderSink&&) = delete;
-    virtual ~IOrderSink() = default;
+/// @brief What the engine did with a message.
+enum class Filter : std::uint8_t {
+    Consumed,   ///< For the configured symbol: used.
+    Discarded,  ///< For another symbol: counted and dropped (README Assumption 9).
+};
 
-    /// @brief Called once for each order the engine emits.
-    virtual void on_new_order(const codec::NewOrder& order) = 0;
+/// @brief Message counts, for the end-of-session report.
+struct EngineStats {
+    std::uint64_t quotes_consumed = 0;   ///< Quotes for the configured symbol.
+    std::uint64_t quotes_discarded = 0;  ///< Quotes for any other symbol.
+    std::uint64_t trades_consumed = 0;   ///< Trades for the configured symbol.
+    std::uint64_t trades_discarded = 0;  ///< Trades for any other symbol.
+
+    bool operator==(const EngineStats&) const noexcept = default;
 };
 
 /// @brief Pure decision engine: L1 book + rolling VWAP + gates.
 ///
-/// No I/O, no allocation after construction.
+/// No I/O, no clock, no allocation after construction. Messages go in through on_message() and
+/// results come back as return values; the caller does the I/O (decoding, printing, sending
+/// orders). So the engine never sees a socket (spec §7), needs no callback or sink to emit
+/// anything, and gives the same results for the same input every time.
 ///
-/// TODO(M2/M3): on_quote / on_trade / on_session_control.
+/// TODO(M2): L1 book and rolling VWAP in on_message(Quote).
+/// TODO(M3): the gates, so on_message(Trade) accepts or rejects; on_session_control.
 class Engine {
 public:
     /// @param config Thresholds (copied).
-    /// @param sink   Receives emitted orders; must outlive the engine.
-    Engine(const EngineConfig& config, IOrderSink& sink) noexcept;
+    explicit Engine(const EngineConfig& config) noexcept;
 
     /// @brief The configuration the engine was constructed with.
-    [[nodiscard]] const EngineConfig& config() const noexcept { return config_; }
+    [[nodiscard]] const EngineConfig& config() const noexcept { return m_config; }
+
+    /// @brief Takes a market-data quote. Quotes for other symbols are counted and dropped
+    ///   before they reach any state.
+    [[nodiscard]] Filter on_message(const codec::Quote& quote) noexcept;
+
+    /// @brief Takes a candidate trade and says what to do with it.
+    /// @return Verdict::Discarded for another symbol (counted and dropped). Otherwise, in M2,
+    ///   Verdict::Undecided: there is no decision logic yet. M3 returns Accepted or Rejected.
+    [[nodiscard]] Decision on_message(const codec::Trade& trade) noexcept;
+
+    /// @brief Counts of messages consumed and discarded so far.
+    [[nodiscard]] const EngineStats& stats() const noexcept { return m_stats; }
 
 private:
-    EngineConfig config_;
-    [[maybe_unused]] IOrderSink* sink_;  // TODO(M3): drop attribute
+    EngineConfig m_config;
+    EngineStats m_stats;
 };
 
 }  // namespace slipstream::engine
