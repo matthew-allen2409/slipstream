@@ -1,14 +1,15 @@
 #!/usr/bin/env bash
 # Runs a whole local session: slipstream plus both replay clients, with their output interleaved.
 #
-#   slipstream's lines print as they are ("md: Quote{...}", "oe: Trade{...}", ...);
+#   slipstream's lines print as they are ("session open", "md: ts=... vwap=..." with --verbose);
 #   the clients' lines are prefixed [md_client] / [oe_client].
 #
-# Usage: ./run.sh [--preset NAME] [--csv PATH] [--build]
+# Usage: ./run.sh [--preset NAME] [--csv PATH] [--build] [--verbose]
 #   --preset NAME  CMake preset whose binaries to run (default debug: build/debug)
 #   --csv PATH     replay file for both clients (default data/QandT.csv; the full file replays in
 #                  real time and takes about an hour. tests/e2e/oe_client.csv takes under a second)
 #   --build        build the preset first
+#   --verbose      pass --verbose to slipstream: a line per SYNTH1 quote (ts, L1, VWAP) and trade
 #
 # Ctrl-C stops all three. Exits with slipstream's status.
 
@@ -19,18 +20,20 @@ cd "$root"
 
 preset=debug
 csv=data/QandT.csv
-# slipstream's defaults (it doesn't parse --md-port / --oe-port yet).
+# slipstream's default ports.
 md_port=14200
 oe_port=14300
 build=no
+server_args=()
 
-usage() { sed -n '2,13p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; }
+usage() { sed -n '2,14p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; }
 
 while (($#)); do
     case "$1" in
         --preset) preset="${2:?--preset needs a value}"; shift 2 ;;
         --csv) csv="${2:?--csv needs a value}"; shift 2 ;;
         --build) build=yes; shift ;;
+        -v | --verbose) server_args+=(--verbose); shift ;;
         -h | --help) usage; exit 0 ;;
         *) echo "run.sh: unknown option '$1'" >&2; usage >&2; exit 2 ;;
     esac
@@ -71,7 +74,7 @@ start_prefixed() {
 }
 
 # stdbuf: slipstream prints through stdio, which buffers whole blocks when stdout is a pipe.
-stdbuf -oL "$server" &
+stdbuf -oL "$server" "${server_args[@]}" &
 server_pid=$!
 pids+=("$server_pid")
 

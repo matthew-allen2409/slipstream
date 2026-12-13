@@ -32,6 +32,7 @@ struct Config {
     Endpoint md{.host = "127.0.0.1", .port = 14200};  ///< Market data listen address.
     Endpoint oe{.host = "127.0.0.1", .port = 14300};  ///< Order entry listen address.
     Transport transport = Transport::Tcp;             ///< Feed transport.
+    bool verbose = false;  ///< --verbose: one line per consumed quote (ts, L1, VWAP) and trade.
 };
 
 /// @brief Why parse_args() did not produce a Config.
@@ -46,8 +47,10 @@ struct ConfigError {
 
 /// @brief Parses the program arguments into a Config.
 /// @param args argv as a span, including the program name at index 0.
-/// With no options, returns a default Config (see the member initialisers). Flag parsing is not
-/// implemented yet, so any option other than --help is reported as Invalid.
+/// Options not given keep their defaults (see the member initialisers); a repeated option takes
+/// its last value. Values follow as the next argument or after '=' (`--symbol=SYNTH2`). Decimal
+/// options become integers without floating point: --participation-cap 0.15 -> 150'000 ppm,
+/// --band-bps 25.5 -> 255 tenths of a bp, --vwap-window-ms 30000 -> 30'000'000'000 ns.
 /// @return The config, or a ConfigError if help was requested or an argument is invalid.
 [[nodiscard]] std::expected<Config, ConfigError> parse_args(std::span<char* const> args);
 
