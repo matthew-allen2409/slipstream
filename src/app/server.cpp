@@ -6,6 +6,7 @@
 #include <cerrno>
 #include <chrono>
 #include <cstdint>
+#include <cstdio>
 #include <expected>
 #include <format>
 #include <optional>
@@ -93,6 +94,8 @@ int run_server(const Config& config) {
         return 1;
     }
     std::println("listening for market data on {}:{}", config.md.host, md_listener->port());
+    // Flush so whoever is reading our stdout (a pipe or file is block-buffered) sees the ports now.
+    std::fflush(stdout);
 
     // Wait on both listeners at once, so the clients can connect in either order.
     std::optional<net::TcpStream> md_stream;

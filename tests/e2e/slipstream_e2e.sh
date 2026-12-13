@@ -48,9 +48,8 @@ fail() {
     exit 1
 }
 
-# Port 0: the kernel picks free ports, and slipstream prints the ones it got. stdbuf, because
-# stdout to a file is block-buffered and we read the ports while it runs.
-stdbuf -oL timeout 30 "$slipstream" --symbol "$symbol" --vwap-window-ms "$window_ms" \
+# Port 0: the kernel picks free ports, and slipstream prints (and flushes) the ones it got.
+timeout 30 "$slipstream" --symbol "$symbol" --vwap-window-ms "$window_ms" \
     --md-port 0 --oe-port 0 --verbose >"$work/slipstream.out" 2>"$work/slipstream.err" &
 server_pid=$!
 pids+=("$server_pid")
