@@ -18,6 +18,7 @@ TEST(ParseArgs, NoOptionsGivesDefaults) {
     EXPECT_EQ(config->oe.host, "127.0.0.1");
     EXPECT_EQ(config->oe.port, 14300);
     EXPECT_EQ(config->engine.symbol.view(), "SYNTH1") << "until --symbol is parsed";
+    EXPECT_EQ(config->engine.vwap_window_ns, 30'000'000'000U) << "30 s until --vwap-window-ms";
 }
 
 TEST(ParseArgs, HelpIsRequested) {

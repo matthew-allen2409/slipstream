@@ -2,14 +2,20 @@
 
 namespace slipstream::engine {
 
-Engine::Engine(const EngineConfig& config) noexcept : m_config(config) {}
+Engine::Engine(const EngineConfig& config) noexcept
+    : m_config(config), m_vwap(config.vwap_window_ns) {}
 
-Filter Engine::on_message(const codec::Quote& quote) noexcept {
+std::expected<Filter, EngineError> Engine::on_message(const codec::Quote& quote) noexcept {
     if (quote.symbol != m_config.symbol) {
         ++m_stats.quotes_discarded;
         return Filter::Discarded;
     }
     ++m_stats.quotes_consumed;
+
+    m_book.update(quote);
+    if (m_vwap.add(quote) == AddResult::Overflow) {
+        return std::unexpected{EngineError::VwapWindowOverflow};
+    }
     return Filter::Consumed;
 }
 
