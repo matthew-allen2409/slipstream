@@ -75,16 +75,22 @@ constexpr codec::MsgType type_of() {
     }
 }
 
-/// Whether the engine kept a message (it is for --symbol) rather than discarding it.
-bool consumed(engine::Filter filter) {
-    return filter == engine::Filter::Consumed;
+/// Whether the engine kept a message (it is for --symbol) rather than discarding it, or why the
+/// session must end (an engine error is fatal).
+std::expected<bool, Ended> consumed(
+    const std::expected<engine::Filter, engine::EngineError>& outcome) {
+    if (!outcome) {
+        return std::unexpected{Ended{.reason = std::string{engine::to_string(outcome.error())}}};
+    }
+    return *outcome == engine::Filter::Consumed;
 }
-bool consumed(const engine::Decision& decision) {
+std::expected<bool, Ended> consumed(const engine::Decision& decision) {
     return decision.verdict != engine::Verdict::Discarded;
 }
 
 /// Decodes @p frame as @p Msg and hands it to @p engine. Prints it, prefixed by @p name, if the
-/// engine consumed it (it is for --symbol); other symbols are dropped silently.
+/// engine consumed it (it is for --symbol), with the rolling VWAP after a quote; other symbols
+/// are dropped silently. An engine error ends the session.
 template <typename Msg>
 std::expected<void, Ended> dispatch(const codec::Frame& frame, engine::Engine& engine,
                                     std::string_view name) {
@@ -93,7 +99,22 @@ std::expected<void, Ended> dispatch(const codec::Frame& frame, engine::Engine& e
         return std::unexpected{
             Ended{.reason = std::format("bad message body: {}", codec::to_string(msg.error()))}};
     }
-    if (consumed(engine.on_message(*msg))) {
+    const auto kept = consumed(engine.on_message(*msg));
+    if (!kept) {
+        return std::unexpected{kept.error()};
+    }
+    if (!*kept) {
+        return {};
+    }
+
+    if constexpr (std::is_same_v<Msg, codec::Quote>) {
+        // The window can be empty: a quote with both sides cancelled after a long gap.
+        if (const auto vwap = engine.vwap()) {
+            std::println("{}: {} vwap={}", name, *msg, *vwap);
+        } else {
+            std::println("{}: {} vwap=none", name, *msg);
+        }
+    } else {
         std::println("{}: {}", name, *msg);
     }
     return {};
@@ -258,6 +279,11 @@ int run_server(const Config& config) {
                  stats.quotes_discarded);
     std::println("trades: {} consumed, {} discarded (other symbols)", stats.trades_consumed,
                  stats.trades_discarded);
+    if (const auto vwap = engine.vwap()) {
+        std::println("vwap: {} (quotes in the window: {})", *vwap, engine.vwap_window().count());
+    } else {
+        std::println("vwap: none (no quotes in the window)");
+    }
     return clean ? 0 : 1;
 }
 

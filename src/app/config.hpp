@@ -25,8 +25,10 @@ struct Endpoint {
 
 /// @brief Fully parsed and validated startup configuration.
 struct Config {
-    /// Engine thresholds. The symbol defaults to SYNTH1 until --symbol is parsed.
-    engine::EngineConfig engine{.symbol = *core::Symbol::from_string("SYNTH1")};
+    /// Engine thresholds. Until the flags are parsed: SYNTH1 and a 30 s VWAP window (the
+    /// README's example --vwap-window-ms 30000).
+    engine::EngineConfig engine{.symbol = *core::Symbol::from_string("SYNTH1"),
+                                .vwap_window_ns = 30'000'000'000};
     Endpoint md{.host = "127.0.0.1", .port = 14200};  ///< Market data listen address.
     Endpoint oe{.host = "127.0.0.1", .port = 14300};  ///< Order entry listen address.
     Transport transport = Transport::Tcp;             ///< Feed transport.

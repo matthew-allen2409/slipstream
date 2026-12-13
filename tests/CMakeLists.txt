@@ -23,8 +23,11 @@ add_executable(slipstream_tests
     core/int128_test.cpp
     core/notional_test.cpp
     core/parse_fixed_test.cpp
+    core/ring_window_test.cpp
     core/symbol_test.cpp
     engine/engine_test.cpp
+    engine/l1_book_test.cpp
+    engine/vwap_test.cpp
     net/connection_test.cpp
     net/fd_test.cpp
     net/format_test.cpp
