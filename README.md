@@ -132,7 +132,18 @@ shared clock. Run any binary with `--help` for the full list of options.
 | `--band-bps F`               | Required edge versus VWAP, in basis points          |
 | `--md-host H --md-port P`    | Market-data listen address                          |
 | `--oe-host H --oe-port P`    | Order-entry listen address                          |
-| `--transport tcp\|udp\|grpc` | Feed transport (default `tcp`)                      |
+| `--transport tcp\|udp\|grpc` | Feed transport (default `tcp`; `udp`/`grpc` are M4) |
+| `-v`, `--verbose`            | One line per `--symbol` quote (ts, L1, VWAP) and trade |
+
+Every option has a default (`SYNTH1`, a 30 s window, ports 14200/14300), so `slipstream` runs
+with none. A port of 0 picks a free one, and the port chosen is printed. On exit `slipstream`
+closes both connections and prints its report.
+
+### End-to-end check
+
+`tests/e2e/slipstream_e2e.sh` (ctest: `e2e.slipstream`) runs all three programs on a small
+fixture with a 200 ms window and diffs `slipstream`'s `--verbose` VWAP trace against
+`tests/e2e/vwap_reference.py`, an independent recomputation from the CSV.
 
 ### Benchmarks
 

@@ -1,0 +1,71 @@
+#include "app/report.hpp"
+
+#include <cstdint>
+#include <format>
+#include <iterator>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <utility>
+
+#include "core/format.hpp"
+#include "engine/engine.hpp"
+#include "engine/l1_book.hpp"
+
+namespace slipstream::app {
+
+namespace {
+
+constexpr std::uint64_t kNsPerMs = 1'000'000;
+
+/// Appends "label<padding>value\n", the label padded to the spec's 20-column layout.
+template <typename... Args>
+void line(std::string& out, std::string_view label, std::format_string<Args...> fmt,
+          Args&&... args) {
+    std::format_to(std::back_inserter(out), "{:<20}", label);
+    std::format_to(std::back_inserter(out), fmt, std::forward<Args>(args)...);
+    out += '\n';
+}
+
+std::string format_level(const std::optional<engine::Level>& level) {
+    return level ? std::format("{}@{}", level->qty, level->px) : std::string{"none"};
+}
+
+std::string format_ended(const SessionEnd& end) {
+    std::string out;
+    if (end.md) {
+        out += std::format("market data ({})", end.md->reason);
+    }
+    if (end.oe) {
+        out += std::format("{}order entry ({})", out.empty() ? "" : " and ", end.oe->reason);
+    }
+    return out;
+}
+
+}  // namespace
+
+std::string format_report(const engine::Engine& engine, const SessionEnd& end) {
+    const auto& stats = engine.stats();
+    const auto& book = engine.book();
+    const auto& window = engine.vwap_window();
+
+    std::string out = "=== SLIPSTREAM EXECUTION REPORT ===\n";
+    line(out, "symbol", "{}", engine.config().symbol);
+    line(out, "ended by", "{}", format_ended(end));
+    line(out, "quotes", "{} consumed, {} discarded (other symbols)", stats.quotes_consumed,
+         stats.quotes_discarded);
+    line(out, "trades", "{} consumed, {} discarded (other symbols)", stats.trades_consumed,
+         stats.trades_discarded);
+    line(out, "final bid", "{}", format_level(book.bid()));
+    line(out, "final ask", "{}", format_level(book.ask()));
+    if (const auto vwap = engine.vwap()) {
+        line(out, "rolling VWAP", "{}   ({} quote{} in the last {} ms)", *vwap, window.count(),
+             window.count() == 1 ? "" : "s", window.window_ns() / kNsPerMs);
+    } else {
+        line(out, "rolling VWAP", "none   (no quotes in the last {} ms)",
+             window.window_ns() / kNsPerMs);
+    }
+    return out;
+}
+
+}  // namespace slipstream::app

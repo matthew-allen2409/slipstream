@@ -18,6 +18,7 @@ add_executable(slipstream_tests
     codec/frame_parser_test.cpp
     codec/wire_test.cpp
     app/config_test.cpp
+    app/report_test.cpp
     core/fixed_point_test.cpp
     core/format_test.cpp
     core/int128_test.cpp
@@ -65,3 +66,8 @@ set_tests_properties(e2e.md_client PROPERTIES TIMEOUT 60)
 add_test(NAME e2e.oe_client
     COMMAND "${CMAKE_CURRENT_SOURCE_DIR}/e2e/oe_client_e2e.sh" "${PROJECT_BINARY_DIR}")
 set_tests_properties(e2e.oe_client PROPERTIES TIMEOUT 60)
+
+# slipstream with both real clients; its VWAP trace is checked against e2e/vwap_reference.py.
+add_test(NAME e2e.slipstream
+    COMMAND "${CMAKE_CURRENT_SOURCE_DIR}/e2e/slipstream_e2e.sh" "${PROJECT_BINARY_DIR}")
+set_tests_properties(e2e.slipstream PROPERTIES TIMEOUT 60)
