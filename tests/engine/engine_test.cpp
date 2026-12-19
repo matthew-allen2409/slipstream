@@ -72,11 +72,11 @@ TEST_F(EngineFilter, DiscardsQuotesForOtherSymbols) {
     EXPECT_EQ(engine.stats(), (EngineStats{.quotes_discarded = 1}));
 }
 
-TEST_F(EngineFilter, TradesForItsSymbolAreUndecidedInM2) {
+TEST_F(EngineFilter, TradesForItsSymbolAreDecided) {
+    // Gate behaviour is covered in decision_test.cpp; here only that a --symbol trade is
+    // answered (rejected: no quotes yet) and counted.
     const Decision decision = engine.on_message(trade("SYNTH1"));
-    EXPECT_EQ(decision.verdict, Verdict::Undecided) << "no decision logic until M3";
-    EXPECT_EQ(decision.reason, RejectReason::None);
-    EXPECT_FALSE(decision.accepted());
+    EXPECT_EQ(decision, (Decision{.verdict = Verdict::Rejected, .reason = RejectReason::WarmUp}));
     EXPECT_EQ(engine.stats(), (EngineStats{.trades_consumed = 1}));
 }
 
@@ -226,14 +226,8 @@ TEST(EngineFilterConfig, UsesTheConfiguredSymbol) {
 
 TEST(Decision, OnlyAcceptedIsAccepted) {
     EXPECT_TRUE(Decision{.verdict = Verdict::Accepted}.accepted());
-    EXPECT_FALSE(Decision{.verdict = Verdict::Undecided}.accepted());
     EXPECT_FALSE(Decision{.verdict = Verdict::Discarded}.accepted());
     EXPECT_FALSE((Decision{.verdict = Verdict::Rejected, .reason = RejectReason::Band}.accepted()));
-}
-
-TEST(Decision, DefaultsToUndecided) {
-    EXPECT_EQ(Decision{}.verdict, Verdict::Undecided);
-    EXPECT_EQ(Decision{}.reason, RejectReason::None);
 }
 
 }  // namespace
