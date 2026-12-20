@@ -13,6 +13,7 @@
 #   after-eof-hangup  as after-eof, but the server just disconnects instead of sending CLOSE
 #   close-mid         CLOSE after 2 trades: the client stops replaying and exits 0
 #   disconnect-mid    disconnect after 2 trades: the client stops replaying and exits 0
+#   close-before-open CLOSE instead of OPEN: the client sends nothing and exits 0
 #
 # Usage: tests/e2e/oe_client_e2e.sh [BUILD_DIR]
 #   BUILD_DIR defaults to build/debug. Build it first: cmake --build --preset debug
@@ -106,5 +107,6 @@ run_scenario after-eof 4 yes --reply after-eof --close-at-eof
 run_scenario after-eof-hangup 4 no --reply after-eof
 run_scenario close-mid 2 yes --reply immediate --close-after 2
 run_scenario disconnect-mid 2 no --reply immediate --disconnect-after 2
+run_scenario close-before-open 0 no --close-before-open
 
-echo "PASS: oe_client e2e, 5 scenarios"
+echo "PASS: oe_client e2e, 6 scenarios"

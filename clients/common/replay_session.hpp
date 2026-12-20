@@ -47,6 +47,16 @@ struct ReplaySessionError {
 /// them as UnexpectedMessage.
 using Inbound = std::variant<codec::SessionControl, codec::NewOrder, codec::Heartbeat>;
 
+/// @brief The wire type of a decoded message, for UnexpectedMessage.
+[[nodiscard]] codec::MsgType type_of(const Inbound& msg) noexcept;
+
+/// @brief How wait_for_open() finished.
+enum class OpenResult : std::uint8_t {
+    Opened,  ///< OPEN arrived: start replaying.
+    Closed,  ///< CLOSE arrived first: the operator ended the session before it started. A
+             ///< normal end, not an error: send nothing and exit 0.
+};
+
 /// @brief A one-line, human-readable description of @p err, for error messages.
 [[nodiscard]] std::string describe(const ReplaySessionError& err);
 
@@ -67,15 +77,16 @@ public:
     [[nodiscard]] static std::expected<ReplaySession, ReplaySessionError> connect(
         std::string_view host, std::uint16_t port, net::RetryPolicy policy = {});
 
-    /// @brief Blocks until the server sends SessionControl{OPEN}.
+    /// @brief Blocks until the server sends SessionControl{OPEN}, or CLOSE.
     ///
     /// Any bytes received after the OPEN frame stay buffered in the session's parser, so a frame
     /// that arrives in the same TCP segment as OPEN is not lost.
-    /// @return Nothing once OPEN arrives, or:
+    /// @return OpenResult::Opened once OPEN arrives; OpenResult::Closed if CLOSE arrives first
+    ///   (the session was closed before it opened). Otherwise:
     ///   - net::NetError (PeerClosed if the server closes first);
     ///   - codec::DecodeError if the server sends an invalid frame;
-    ///   - UnexpectedMessage if any other message arrives first, including HALT or CLOSE.
-    [[nodiscard]] std::expected<void, ReplaySessionError> wait_for_open();
+    ///   - UnexpectedMessage if any other message arrives first, including HALT.
+    [[nodiscard]] std::expected<OpenResult, ReplaySessionError> wait_for_open();
 
     /// @brief Encodes @p msg as one frame and sends all of it.
     /// @return Nothing on success, or the net::NetError from net::TcpStream::send_all().

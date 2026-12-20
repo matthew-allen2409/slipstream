@@ -55,8 +55,9 @@ bool accept_into(net::TcpListener& listener, std::optional<net::TcpStream>& slot
 /// Sends OPEN to both clients, then runs the session until either ends it. The connections
 /// close when this returns, before the caller prints the report.
 std::expected<SessionEnd, std::string> serve_session(engine::Engine& engine, net::Connection md,
-                                                     net::Connection oe, bool verbose) {
-    Session session{engine, std::move(md), std::move(oe), verbose};
+                                                     net::Connection oe, const Config& config) {
+    Session session{engine, std::move(md), std::move(oe), config.verbose,
+                    config.heartbeat_interval};
 
     // Both clients are connected: start the session. Same OPEN to both.
     const auto since_epoch = std::chrono::system_clock::now().time_since_epoch();
@@ -127,7 +128,7 @@ int run_server(const Config& config) {
     }
 
     const auto end = serve_session(engine, net::Connection{std::move(*md_stream)},
-                                   net::Connection{std::move(*oe_stream)}, config.verbose);
+                                   net::Connection{std::move(*oe_stream)}, config);
     if (!end) {
         std::println(stderr, "slipstream: {}", end.error());
         return 1;

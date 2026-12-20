@@ -3,6 +3,7 @@
 #include <gtest/gtest.h>
 
 #include <array>
+#include <chrono>
 #include <expected>
 #include <initializer_list>
 #include <string>
@@ -47,6 +48,22 @@ TEST(ParseArgs, NoOptionsGivesDefaults) {
     EXPECT_EQ(config->engine.band_tenth_bps, 255U) << "25.5 bps";
     EXPECT_EQ(config->engine.warmup_min_quotes, 10U);
     EXPECT_FALSE(config->verbose);
+    EXPECT_EQ(config->heartbeat_interval, std::chrono::seconds{5}) << "the spec's 5 s";
+}
+
+TEST(ParseArgs, HeartbeatInterval) {
+    const auto config = parse({"--heartbeat-ms", "250"});
+    ASSERT_TRUE(config.has_value()) << config.error().message;
+    EXPECT_EQ(config->heartbeat_interval, std::chrono::milliseconds{250});
+
+    const auto longest = parse({"--heartbeat-ms=3600000"});
+    ASSERT_TRUE(longest.has_value()) << longest.error().message;
+    EXPECT_EQ(longest->heartbeat_interval, std::chrono::hours{1});
+
+    expect_invalid({"--heartbeat-ms", "0"}, "--heartbeat-ms");
+    expect_invalid({"--heartbeat-ms", "3600001"}, "--heartbeat-ms");  // keeps poll()'s int
+    expect_invalid({"--heartbeat-ms", "1.5"}, "--heartbeat-ms");
+    expect_invalid({"--heartbeat-ms", "-1"}, "--heartbeat-ms");
 }
 
 TEST(ParseArgs, VerboseLongForm) {

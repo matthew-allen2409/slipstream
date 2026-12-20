@@ -65,9 +65,13 @@ std::string format_side(const std::optional<engine::Level>& level) {
 
 }  // namespace
 
-Session::Session(engine::Engine& engine, net::Connection md, net::Connection oe,
-                 bool verbose) noexcept
-    : m_engine(engine), m_md(std::move(md)), m_oe(std::move(oe)), m_verbose(verbose) {}
+Session::Session(engine::Engine& engine, net::Connection md, net::Connection oe, bool verbose,
+                 std::chrono::milliseconds heartbeat_interval) noexcept
+    : m_engine(engine),
+      m_md(std::move(md)),
+      m_oe(std::move(oe)),
+      m_verbose(verbose),
+      m_staleness(heartbeat_interval, StalenessTimer::Clock::now()) {}
 
 std::expected<void, std::string> Session::broadcast(const codec::SessionControl& msg) {
     if (auto sent = m_md.send(msg); !sent) {
@@ -84,6 +88,12 @@ std::expected<SessionEnd, std::string> Session::run() {
     // first, stop watching it and keep answering trades until order entry finishes too (README
     // Assumption 13). Those later trades are judged on feed time, so once the last quotes age
     // out of the window they are rejected (thin window) rather than judged on a stale VWAP.
+    //
+    // The heartbeat is a deadline, not a periodic tick: poll() sleeps until a socket is readable
+    // or the OE client has been silent for the interval, whichever comes first (README
+    // Assumption 26). Market data wakes poll() but never moves the deadline.
+    using Clock = StalenessTimer::Clock;
+    m_staleness = StalenessTimer{m_staleness.interval(), Clock::now()};  // silence counts from OPEN
     SessionEnd end;
     while (!end.oe) {
         std::array<::pollfd, 2> fds{
@@ -92,7 +102,7 @@ std::expected<SessionEnd, std::string> Session::run() {
             ::pollfd{.fd = m_oe.native_handle(), .events = POLLIN, .revents = 0},
         };
 
-        if (::poll(fds.data(), fds.size(), -1) == -1) {
+        if (::poll(fds.data(), fds.size(), m_staleness.poll_timeout_ms(Clock::now())) == -1) {
             const int err = errno;
             if (err == EINTR) {
                 continue;
@@ -111,6 +121,13 @@ std::expected<SessionEnd, std::string> Session::run() {
         if (ready(fds[1])) {
             if (auto served = serve<codec::Trade>(m_oe, "oe"); !served) {
                 end.oe = std::move(served.error());
+            }
+        }
+
+        // Whatever woke poll() (a timeout, market data, a signal), check the deadline itself.
+        if (const auto now = Clock::now(); !end.oe && m_staleness.expired(now)) {
+            if (auto sent = send_heartbeat(now); !sent) {
+                end.oe = std::move(sent.error());
             }
         }
     }
@@ -169,6 +186,9 @@ std::expected<void, Ended> Session::handle(const codec::Quote& quote, std::strin
 }
 
 std::expected<void, Ended> Session::handle(const codec::Trade& trade, std::string_view name) {
+    // Any OE message resets the staleness deadline, even a trade for another symbol.
+    m_staleness.on_message(StalenessTimer::Clock::now());
+
     const engine::Decision decision = m_engine.on_message(trade);
     if (decision.verdict == engine::Verdict::Discarded) {
         return {};  // other symbols are never answered (Assumption 9)
@@ -183,6 +203,20 @@ std::expected<void, Ended> Session::handle(const codec::Trade& trade, std::strin
     if (m_verbose) {
         print_decision(trade, decision, id, name);
     }
+    return {};
+}
+
+std::expected<void, Ended> Session::send_heartbeat(StalenessTimer::Clock::time_point now) {
+    const auto silent_ms =
+        std::chrono::duration_cast<std::chrono::milliseconds>(m_staleness.silence(now)).count();
+    std::println(stderr, "slipstream: warning: no message from order entry for {} ms; "
+                         "sending a heartbeat", silent_ms);
+
+    if (auto sent = m_oe.send(codec::Heartbeat{.ts_ns = wall_clock_ns()}); !sent) {
+        return std::unexpected{
+            Ended{.reason = std::format("cannot send Heartbeat: {}", sent.error())}};
+    }
+    m_staleness.on_heartbeat(now);
     return {};
 }
 

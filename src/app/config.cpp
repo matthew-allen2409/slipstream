@@ -101,6 +101,14 @@ std::expected<void, ConfigError> apply(Config& config, std::string_view flag,
             return invalid(std::format("{}: expected a port in [0, 65535], got '{}'", flag, value));
         }
         (flag == "--md-port" ? config.md : config.oe).port = *port;
+    } else if (flag == "--heartbeat-ms") {
+        const auto ms = parse_uint<std::uint32_t>(value);
+        if (!ms || *ms == 0 || *ms > kMaxHeartbeatMs) {
+            return invalid(std::format(
+                "--heartbeat-ms: expected a whole number of milliseconds in [1, {}], got '{}'",
+                kMaxHeartbeatMs, value));
+        }
+        config.heartbeat_interval = std::chrono::milliseconds{*ms};
     } else if (flag == "--transport") {
         if (value != "tcp") {
             return invalid(std::format(
@@ -118,7 +126,7 @@ bool takes_value(std::string_view flag) {
     return flag == "--symbol" || flag == "--max-quantity" || flag == "--participation-cap" ||
            flag == "--vwap-window-ms" || flag == "--band-bps" || flag == "--md-host" ||
            flag == "--md-port" || flag == "--oe-host" || flag == "--oe-port" ||
-           flag == "--transport";
+           flag == "--transport" || flag == "--heartbeat-ms";
 }
 
 }  // namespace
@@ -134,6 +142,7 @@ std::string_view usage() noexcept {
   --oe-host H --oe-port P   order entry listen address (default 127.0.0.1:14300)
                             port 0 picks a free port; the one chosen is printed
   --transport tcp           feed transport (default tcp; udp and grpc are M4)
+  --heartbeat-ms N          heartbeat the OE client after N ms of silence (default 5000)
   -v, --verbose             print each --symbol quote (ts, L1, VWAP) and trade
   -h, --help                show this message
 Options take their value as the next argument or after '=' (--symbol=SYNTH2).

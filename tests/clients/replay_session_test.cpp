@@ -43,6 +43,7 @@ using slipstream::net::RetryPolicy;
 using slipstream::net::TcpListener;
 using slipstream::net::TcpStream;
 using slipstream::replay::Inbound;
+using slipstream::replay::OpenResult;
 using slipstream::replay::ReplaySession;
 using slipstream::replay::ReplaySessionError;
 using slipstream::replay::UnexpectedMessage;
@@ -209,7 +210,9 @@ TEST(ReplaySession, OpenArrives) {
     auto [client, server] = connect_pair(listener);
 
     send(server, session_control(SessionState::Open));
-    EXPECT_TRUE(client.wait_for_open().has_value());
+    const auto result = client.wait_for_open();
+    ASSERT_TRUE(result.has_value()) << describe(result.error());
+    EXPECT_EQ(*result, OpenResult::Opened);
 }
 
 TEST(ReplaySession, OpenSplitAcrossSegments) {
@@ -262,14 +265,15 @@ TEST(ReplaySession, HaltBeforeOpenIsUnexpected) {
     EXPECT_EQ(err->type, MsgType::SessionControl);
 }
 
-TEST(ReplaySession, CloseBeforeOpenIsUnexpected) {
+TEST(ReplaySession, CloseBeforeOpenIsAClosedSession) {
+    // The operator closed the session before opening it: a normal end, not an error.
     auto listener = listen_any_port();
     auto [client, server] = connect_pair(listener);
 
     send(server, session_control(SessionState::Close));
-    const auto err = error_as<UnexpectedMessage>(client.wait_for_open());
-    ASSERT_TRUE(err.has_value());
-    EXPECT_EQ(err->type, MsgType::SessionControl);
+    const auto result = client.wait_for_open();
+    ASSERT_TRUE(result.has_value()) << describe(result.error());
+    EXPECT_EQ(*result, OpenResult::Closed);
 }
 
 TEST(ReplaySession, PeerClosingBeforeOpenIsPeerClosed) {

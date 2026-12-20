@@ -12,6 +12,11 @@
 //   --disconnect-after N  Close the connection after the Nth client frame.
 //   --close-at-eof        Send SessionControl{CLOSE} once the client has finished sending.
 //
+// Options for either client:
+//   --halt-after N        Send SessionControl{HALT} after the Nth client frame, then keep reading.
+//   --close-before-open   Send SessionControl{CLOSE} instead of OPEN: the session ends before it
+//                         starts. The client must then close without sending anything.
+//
 // It fails (exit 1) if the client sends anything before OPEN, sends an invalid frame, or closes
 // mid-frame. On stderr it reports `last_frame_ms=N`: when the last frame arrived, in
 // milliseconds after OPEN was sent. A test can use that to check the client's clock started at
@@ -59,6 +64,8 @@ struct Options {
     std::size_t close_after = 0;       // 0: never
     std::size_t disconnect_after = 0;  // 0: never
     bool close_at_eof = false;
+    std::size_t halt_after = 0;  // 0: never
+    bool close_before_open = false;
 };
 
 std::size_t parse_count(std::string_view flag, std::string_view value) {
@@ -76,6 +83,10 @@ Options parse_args(int argc, char** argv) {
         const std::string_view flag{args[i]};
         if (flag == "--close-at-eof") {
             opts.close_at_eof = true;
+            continue;
+        }
+        if (flag == "--close-before-open") {
+            opts.close_before_open = true;
             continue;
         }
         if (i + 1 == args.size()) {
@@ -100,6 +111,8 @@ Options parse_args(int argc, char** argv) {
             opts.close_after = parse_count(flag, value);
         } else if (flag == "--disconnect-after") {
             opts.disconnect_after = parse_count(flag, value);
+        } else if (flag == "--halt-after") {
+            opts.halt_after = parse_count(flag, value);
         } else {
             fail("unknown option " + std::string{flag});
         }
@@ -108,7 +121,7 @@ Options parse_args(int argc, char** argv) {
         fail(
             "usage: test_sink --port-file PATH [--open-delay-ms N] "
             "[--reply none|immediate|after-eof] [--close-after N] [--disconnect-after N] "
-            "[--close-at-eof]");
+            "[--close-at-eof] [--halt-after N] [--close-before-open]");
     }
     return opts;
 }
@@ -209,6 +222,18 @@ int main(int argc, char** argv) {
         fail("client sent data (or closed) before OPEN");
     }
 
+    if (opts.close_before_open) {
+        // The session ends before it starts: the client must close without sending a frame.
+        send_state(*client, codec::SessionState::Close);
+        codec::FrameParser parser;
+        auto n = client->recv_some(parser.writable());
+        if (n || n.error().kind != net::NetErrorKind::PeerClosed) {
+            fail("client sent data after CLOSE (expected it to close)");
+        }
+        std::println(stderr, "last_frame_ms=0");
+        return 0;
+    }
+
     send_state(*client, codec::SessionState::Open);
     const auto open_sent = std::chrono::steady_clock::now();
     auto last_frame = open_sent;
@@ -252,6 +277,9 @@ int main(int argc, char** argv) {
                 } else {
                     held_back.push_back(order);
                 }
+            }
+            if (frames == opts.halt_after) {
+                send_state(*client, codec::SessionState::Halt);
             }
             if (frames == opts.close_after) {
                 send_state(*client, codec::SessionState::Close);

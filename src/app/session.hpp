@@ -3,12 +3,14 @@
 /// @file
 /// @brief A running session: the two client connections, the engine they feed, and the poll loop.
 
+#include <chrono>
 #include <cstdint>
 #include <expected>
 #include <string>
 #include <string_view>
 
 #include "app/session_end.hpp"
+#include "app/staleness_timer.hpp"
 #include "codec/frame_parser.hpp"
 #include "codec/messages.hpp"
 #include "engine/engine.hpp"
@@ -21,15 +23,18 @@ namespace slipstream::app {
 ///
 /// Owns both client connections and the poll loop; feeds every decoded message to the engine,
 /// and answers every --symbol trade with a NewOrder on the OE connection (README Assumptions 4,
-/// 25). The state serve() and handle() need lives here rather than in their parameter lists, so
-/// the rest of M3 (last OE activity for the heartbeat) has a home.
+/// 25), and sends the OE client a heartbeat whenever it has been silent for the heartbeat interval
+/// (spec §2.2, Assumption 26). The state serve() and handle() need lives here rather than in
+/// their parameter lists.
 class Session {
 public:
     /// @param engine  Fed every decoded message; must outlive the Session.
     /// @param md      The market-data client: may only send Quotes.
     /// @param oe      The order-entry client: may only send Trades.
     /// @param verbose Print one line per consumed message.
-    Session(engine::Engine& engine, net::Connection md, net::Connection oe, bool verbose) noexcept;
+    /// @param heartbeat_interval How long the OE client may be silent before it gets a heartbeat.
+    Session(engine::Engine& engine, net::Connection md, net::Connection oe, bool verbose,
+            std::chrono::milliseconds heartbeat_interval) noexcept;
 
     /// @brief Sends @p msg to both clients (OPEN at the start of the session).
     /// @return Nothing, or why it could not be sent.
@@ -37,7 +42,9 @@ public:
 
     /// @brief Polls both connections and serves whichever is ready, until the order-entry client
     ///   finishes. If market data finishes first, it stops being polled and trades are still
-    ///   answered (README Assumption 13).
+    ///   answered (README Assumption 13). poll() wakes for the heartbeat deadline too, so a silent
+    ///   OE client gets one heartbeat per interval of silence. Call right after OPEN: silence is
+    ///   counted from when run() starts.
     /// @return Why order entry ended the session (and market data, if it finished first), or a
     ///   fatal error in the loop itself.
     [[nodiscard]] std::expected<SessionEnd, std::string> run();
@@ -62,6 +69,10 @@ private:
     /// answering it on the OE connection. A failed send ends the session (the client has gone).
     std::expected<void, Ended> handle(const codec::Trade& trade, std::string_view name);
 
+    /// Logs the staleness warning and sends the OE client a Heartbeat. A failed send ends the
+    /// session, like a failed NewOrder.
+    std::expected<void, Ended> send_heartbeat(StalenessTimer::Clock::time_point now);
+
     /// The --verbose line for a consumed quote: its time, the L1 book and the VWAP after it.
     void print_consumed(const codec::Quote& quote, std::string_view name) const;
     /// The --verbose line for a decided trade: the trade, the book and VWAP it was judged
@@ -73,6 +84,9 @@ private:
     net::Connection m_md;
     net::Connection m_oe;
     bool m_verbose = false;
+    /// The heartbeat deadline. Reset by every OE message in handle(Trade): every OE message is a
+    /// Trade (anything else ends the session), so that sees them all. Restarted by run().
+    StalenessTimer m_staleness;
     std::uint64_t m_next_order_id = 1;  ///< client_order_id of the next NewOrder (Assumption 25).
 };
 

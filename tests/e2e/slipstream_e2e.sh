@@ -11,7 +11,8 @@
 #   4. the report is printed;
 #   5. every --symbol trade was answered with exactly one NewOrder (M3 ticket 6): the OE client
 #      printed one per --symbol trade slipstream consumed, none for other symbols, with order IDs 1, 2, 3, ... in
-#      order, each matching slipstream's own --verbose decision line.
+#      order, each matching slipstream's own --verbose decision line;
+#   6. no heartbeat: the OE client is never silent for 5 s.
 #
 # Usage: tests/e2e/slipstream_e2e.sh [BUILD_DIR]
 #   BUILD_DIR defaults to build/debug. Build it first: cmake --build --preset debug
@@ -119,6 +120,9 @@ sed 's/^NewOrder{id=\([0-9]*\) .* status=\([AR]\) .* trade_id=\([-0-9]*\) .*/\1 
     "$work/orders" >"$work/received"
 diff -u "$work/decided" "$work/received" >"$work/diff" ||
     { cat "$work/diff" >&2; fail "the NewOrders received differ from slipstream's decisions"; }
+
+# 6. Trades are never 5 s apart here, so no heartbeat (M3 ticket 8).
+grep -q '^Heartbeat' "$work/oe.out" && fail "unexpected heartbeat: no 5 s OE silence in this fixture"
 
 echo "PASS: $(wc -l <"$work/expected") $symbol quotes match the reference VWAP" \
     "($consumed consumed, $discarded discarded); $trades trades answered with NewOrders"
