@@ -26,6 +26,7 @@ add_executable(slipstream_tests
     core/parse_fixed_test.cpp
     core/ring_window_test.cpp
     core/symbol_test.cpp
+    engine/decision_test.cpp
     engine/engine_test.cpp
     engine/l1_book_test.cpp
     engine/vwap_test.cpp

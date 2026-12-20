@@ -14,7 +14,8 @@ target_link_libraries(slipstream_codec PUBLIC slipstream::core)
 slipstream_configure_target(slipstream_codec)
 
 # --- engine: book, VWAP, decision rules. Must NOT depend on net. ------------------------------
-add_library(slipstream_engine STATIC engine/engine.cpp engine/l1_book.cpp)
+add_library(slipstream_engine STATIC engine/engine.cpp engine/l1_book.cpp
+    engine/participation.cpp)
 add_library(slipstream::engine ALIAS slipstream_engine)
 target_link_libraries(slipstream_engine PUBLIC slipstream::core slipstream::codec)
 slipstream_configure_target(slipstream_engine)

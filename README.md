@@ -168,10 +168,20 @@ here, and code cites them as "README Assumption N".
    **mean of the per-quote VWAPs** in the window. Trades never enter VWAP. §2 mentions "trade
    prints", but the worked example and §1 compute VWAP from quotes, and there are no market
    trades in the data. This is not textbook `Σ(px·qty) / Σqty`.
-3. **Participation window.** The CLI table says "cumulative since start"; the worked example uses
-   the rolling window. _Open: decided in M3._
-4. **Warm-up vs. always-reply.** §2.2 says send nothing before warm-up; M3 says every trade gets an
-   `A`/`R`. _Open: decided in M3._
+3. **Participation is capped per window.** There are no market trades, so market volume comes
+   from quotes: `Σ(bid_qty + ask_qty)` over the `--symbol` quotes in the VWAP window. Executed
+   volume is `Σqty` over the trades **accepted** in the same window, and both roll on the same
+   "now" (Assumption 19). A trade is accepted only if `(executed + qty) ≤ cap × market`,
+   checked in integers as `(executed + qty) · 10⁶ ≤ cap_ppm · market`; landing exactly on the
+   cap is allowed, and an empty window accepts nothing. The CLI table says "since start";
+   this deliberately departs from it, because a since-start cap lets a busy morning pay for a
+   burst of orders into a quiet afternoon, which is exactly the footprint the cap exists to
+   hide. Known weakness: resting liquidity that is re-quoted unchanged is counted again with
+   every quote. A side-matched cap would be stricter in one-sided markets (Known issue 1).
+4. **Every `--symbol` trade gets an answer.** §2.2 says send nothing before warm-up; §6 M3 says
+   every trade gets an `A` or `R`. Read together: nothing is **accepted** before warm-up, but
+   every `--symbol` trade is answered with a `NewOrder`, `R` until the gates pass. Trades for
+   other symbols are never answered (Assumption 9).
 5. **Cross-socket ordering.** MD and OE are independent streams; a trade is evaluated against the
    book and VWAP as they stand when the trade arrives.
 6. **Timestamps.** `ts_ns` is "nanoseconds since the Unix epoch", but the CSV has only
@@ -223,6 +233,51 @@ here, and code cites them as "README Assumption N".
     or 212 (300 s), and no symbol has more than 2,142 quotes in the whole hour, so even a
     full-hour window fits. If a window ever overflows, `slipstream` stops with an error rather
     than evicting early: a VWAP over a silently truncated window is worse than none.
+
+**Decision engine**
+
+18. **Warm-up and the quote floor.** Two separate gates. **Warm-up** opens once:
+    `now − first --symbol quote ts ≥ vwap_window` (feed time). The **quote floor** applies to
+    every trade: the window must hold at least 10 quotes. §2.2's reason ("a VWAP from fewer
+    than 10 quotes is noise") holds as much after a quiet spell as at startup, and the floor
+    implies §2.2's "10 quotes observed". On `data/QandT.csv` with a 30 s window the floor
+    rejects 2% (SYNTH1), 5% (SYNTH2), 11% (SYNTH4), 93% (SYNTH3) and 92% (SYNTH5) of trades
+    after warm-up; with 60 s, 0 / 0 / 0 / 36% / 18%. Thin books need a longer window.
+19. **"Now" at decision time.** A trade moves "now" to `max(latest --symbol quote ts, trade
+    ts)`, evicting expired quotes and executions before VWAP, the quote floor or participation
+    are read, so a trade long after the last quote never sees a stale VWAP. A trade stamped
+    earlier than the latest quote (the two clients are separate streams, Assumption 5) is
+    judged against the state as it stands; time never moves backwards. An accepted trade is
+    recorded at "now". Trades for other symbols never move time.
+20. **Band test.** `B` is held in tenths of a basis point (`b`, so 25.5 bps is 255). Buy:
+    `ask · 100000 ≤ V · (100000 − b)` and `tpx ≥ ask`. Sell: `bid · 100000 ≥ V · (100000 + b)`
+    and `tpx ≤ bid`. 128-bit products, no division, edges inclusive as §2.2 writes them. A buy
+    with no ask, or a sell with no bid, is rejected (no book).
+21. **Max quantity rejects, never clips.** `qty > --max-quantity` is rejected. Clipping would
+    invent a trade that never happened; this is a replay of real trades.
+22. **Unknown aggressor.** A trade whose aggressor is `?` has no side to test and is rejected.
+23. **Gate order.** Gates run in a fixed order and the first failure is the reported reason:
+    warm-up → halted → unknown side → max quantity → quote floor → no book → band →
+    participation. Participation is last because it is the only gate with state, and only a
+    trade that passed everything else may count toward it.
+24. **HALT.** During HALT every `--symbol` trade is answered `R` (halted); quotes keep updating
+    the book and VWAP. Halted trades do not count toward participation.
+25. **NewOrder fields.** `client_order_id` starts at 1 and increases by 1 per NewOrder, accepted
+    or rejected. `ts_ns` is the absolute send time (`system_clock`). `qty`, `side` and
+    `trade_id` echo the trade, and `limit_px` is the trade price.
+
+## Known issues
+
+1. **Participation is measured against both sides of the book.** The cap compares all accepted
+   quantity, buys and sells together, with all displayed quantity, bids and asks together
+   (Assumption 3). But a buy can only take liquidity from the ask, and a sell only from the bid.
+   In a one-sided market the combined measure hides a large footprint: with 2,900 bid and 100
+   ask in the window, a 450 buy is 15% of the 3,000 total and passes a 15% cap, yet it is 4.5×
+   everything sellers offered. A side-matched cap fixes this: buys over ask quantity and sells
+   over bid quantity, each checked against the cap. It wasn't built for M3 because §2.1 states
+   the cap as a single number against "market volume", and bids and asks in the supplied data
+   are mostly balanced, so the two measures rarely disagree. The change is contained in the
+   participation tracking (two sums per window instead of one) and its tests.
 
 ## Performance metrics
 

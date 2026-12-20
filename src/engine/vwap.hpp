@@ -38,16 +38,19 @@ inline constexpr std::size_t kVwapWindowCapacity = 4096;
 /// @brief What VwapWindow::add() did with a quote.
 enum class AddResult : std::uint8_t {
     Added,     ///< The quote's VWAP entered the window.
-    NoVwap,    ///< Both sides were empty: expired entries were evicted, nothing was added.
+    NoVwap,    ///< Both sides were empty, or the quote had already expired by "now": expired
+               ///< entries were evicted, nothing was added.
     Overflow,  ///< The window was full even after eviction; the quote was not added. Fail
                ///< closed: the caller must stop trusting vwap() (Assumption 17).
 };
 
 /// @brief Rolling mean of per-quote VWAPs over the last `window_ns` of feed time.
 ///
-/// - **Feed time** (Assumption 14): "now" is the ts_ns of the latest quote added. The window
-///   holds entries with `ts_ns > now − window_ns`; an entry exactly one window old has expired.
-///   Timestamps must never decrease (asserted).
+/// - **Feed time** (Assumptions 14, 19): "now" is the latest of the quotes added and the times
+///   passed to advance(). The window holds entries with `ts_ns > now − window_ns`; an entry
+///   exactly one window old has expired. "Now" never moves backwards, and quote timestamps must
+///   never decrease relative to each other (asserted). A quote may be stamped before a "now" that
+///   a trade moved forward (the two arrive on separate streams).
 /// - **The mean** (Assumption 2): vwap() is the mean of the per-quote VWAPs in the window, not
 ///   textbook Σ(px·qty) / Σqty.
 /// - **O(1)**: a running 128-bit sum is kept, adding on push and subtracting on evict, so vwap()
@@ -70,9 +73,14 @@ public:
     /// @param window_ns Window length in nanoseconds of feed time.
     explicit constexpr VwapWindow(std::uint64_t window_ns) noexcept : m_window_ns(window_ns) {}
 
-    /// @brief Moves "now" to @p quote's ts_ns, evicts expired entries, then adds the quote's VWAP.
+    /// @brief Moves "now" to @p quote's ts_ns (if later), evicts expired entries, then adds the
+    ///   quote's VWAP. A quote already a full window old by "now" is not added (it has expired).
     /// @pre quote.ts_ns is not earlier than the previous quote's (asserted).
     [[nodiscard]] constexpr AddResult add(const codec::Quote& quote) noexcept;
+
+    /// @brief Moves "now" to @p now_ns (if later) and evicts expired entries, without adding.
+    ///   Engine calls this on each trade so VWAP never covers stale quotes (Assumption 19).
+    constexpr void advance(std::uint64_t now_ns) noexcept;
 
     /// @brief Mean of the per-quote VWAPs in the window, or std::nullopt if it is empty.
     [[nodiscard]] constexpr std::optional<core::Price> vwap() const noexcept;
@@ -90,7 +98,8 @@ private:
     core::RingWindow<Entry, Capacity, core::OverflowPolicy::Reject> m_entries;
     core::Notional m_sum;           ///< Σ entry.vwap over m_entries.
     std::uint64_t m_window_ns = 0;  ///< Window length.
-    std::uint64_t m_now_ns = 0;     ///< ts_ns of the latest quote added; for the ordering assert.
+    std::uint64_t m_now_ns = 0;        ///< Latest "now": from add() or advance().
+    std::uint64_t m_last_quote_ns = 0; ///< ts_ns of the latest quote added; for the ordering assert.
 };
 
 template <std::size_t Capacity>
@@ -105,13 +114,12 @@ constexpr void VwapWindow<Capacity>::evict() noexcept {
 
 template <std::size_t Capacity>
 constexpr AddResult VwapWindow<Capacity>::add(const codec::Quote& quote) noexcept {
-    assert(quote.ts_ns >= m_now_ns && "feed time must not go backwards");
-    m_now_ns = quote.ts_ns;
-
-    evict();
+    assert(quote.ts_ns >= m_last_quote_ns && "feed time must not go backwards");
+    m_last_quote_ns = quote.ts_ns;
+    advance(quote.ts_ns);
 
     const std::optional<core::Price> vwap = quote_vwap(quote);
-    if (!vwap) {
+    if (!vwap || quote.ts_ns + m_window_ns <= m_now_ns) {
         return AddResult::NoVwap;
     }
 
@@ -120,6 +128,14 @@ constexpr AddResult VwapWindow<Capacity>::add(const codec::Quote& quote) noexcep
     }
     m_sum += core::Notional::from_price(*vwap);
     return AddResult::Added;
+}
+
+template <std::size_t Capacity>
+constexpr void VwapWindow<Capacity>::advance(std::uint64_t now_ns) noexcept {
+    if (now_ns > m_now_ns) {
+        m_now_ns = now_ns;
+    }
+    evict();
 }
 
 template <std::size_t Capacity>
