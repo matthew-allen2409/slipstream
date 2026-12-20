@@ -262,12 +262,7 @@ TEST_F(Gates, HaltedTradesDoNotCountTowardParticipation) {
     EXPECT_EQ(engine.on_message(buy(kTrade, 450)), kAccepted) << "the full 15% is still free";
 }
 
-// --- side and book (Assumptions 20, 22) ---------------------------------------------------------
-
-TEST_F(Gates, UnknownAggressorIsRejected) {
-    EXPECT_EQ(engine.on_message(trade(kTrade, Aggressor::Unknown, 10, kFlatPx)),
-              rejected(RejectReason::BadSide));
-}
+// --- book (Assumption 20) ---------------------------------------------------------
 
 TEST_F(Gates, SellWithNoBidIsRejected) {
     EXPECT_EQ(engine.on_message(sell(kTrade)), rejected(RejectReason::NoBook))
@@ -481,19 +476,13 @@ TEST(Participation, BothSidesCountTowardMarketVolume) {
 TEST(GateOrder, WarmUpComesFirst) {
     Engine engine{base_config()};
     engine.halt();
-    EXPECT_EQ(engine.on_message(trade(kT0, Aggressor::Unknown, 10'000, 0)),
+    EXPECT_EQ(engine.on_message(trade(kT0, Aggressor::Sell, 10'000, 0)),
               rejected(RejectReason::WarmUp));
 }
 
-TEST_F(Gates, HaltedBeforeBadSide) {
+TEST_F(Gates, HaltedBeforeMaxQuantity) {
     engine.halt();
-    EXPECT_EQ(engine.on_message(trade(kTrade, Aggressor::Unknown, 10, kFlatPx)),
-              rejected(RejectReason::Halted));
-}
-
-TEST_F(Gates, BadSideBeforeMaxQuantity) {
-    EXPECT_EQ(engine.on_message(trade(kTrade, Aggressor::Unknown, 501, kFlatPx)),
-              rejected(RejectReason::BadSide));
+    EXPECT_EQ(engine.on_message(buy(kTrade, 501)), rejected(RejectReason::Halted));
 }
 
 TEST(GateOrder, MaxQuantityBeforeQuoteFloor) {
@@ -554,9 +543,6 @@ public:
         }
         if (m_halted) {
             return rejected(RejectReason::Halted);
-        }
-        if (t.aggressor == Aggressor::Unknown) {
-            return rejected(RejectReason::BadSide);
         }
         if (t.qty > m_config.max_quantity) {
             return rejected(RejectReason::MaxQuantity);
@@ -630,7 +616,7 @@ private:
     bool m_halted = false;
 };
 
-constexpr std::size_t kOutcomes = 9;  // RejectReason values; None counts acceptances
+constexpr std::size_t kOutcomes = 8;  // RejectReason values; None counts acceptances
 using Outcomes = std::array<int, kOutcomes>;
 
 EngineConfig random_config() {
@@ -707,10 +693,7 @@ void random_feed(std::uint64_t seed, Engine* engine, Outcomes& outcomes) {
             continue;
         }
 
-        const double side = std::uniform_real_distribution<double>{0, 1}(rng);
-        const Aggressor aggressor = side < 0.48   ? Aggressor::Buy
-                                    : side < 0.96 ? Aggressor::Sell
-                                                  : Aggressor::Unknown;
+        const Aggressor aggressor = chance(0.5) ? Aggressor::Buy : Aggressor::Sell;
         const std::int64_t near = aggressor == Aggressor::Sell ? bid : ask;
         // Up to 50 ms before the latest quote now and then: MD and OE are separate streams.
         const std::uint64_t trade_ts =

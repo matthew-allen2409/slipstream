@@ -19,7 +19,7 @@ using core::Qty;
 using core::Symbol;
 
 /// @brief Which side initiated a trade.
-enum class Aggressor : char { Buy = 'B', Sell = 'S', Unknown = '?' };
+enum class Aggressor : char { Buy = 'B', Sell = 'S' };
 /// @brief Order side.
 enum class Side : char { Buy = 'B', Sell = 'S' };
 /// @brief Whether the engine accepted or rejected a trade (carried in NewOrder).
@@ -47,7 +47,7 @@ struct Trade {
     std::uint64_t ts_ns = 0;                   ///< Feed timestamp, nanoseconds.
     Qty qty = 0;                               ///< Traded quantity.
     Price px;                                  ///< Traded price.
-    Aggressor aggressor = Aggressor::Unknown;  ///< Initiating side.
+    Aggressor aggressor = Aggressor::Buy;      ///< Initiating side.
     std::int64_t id = 0;                       ///< Trade ID.
 
     bool operator==(const Trade& other) const noexcept = default;

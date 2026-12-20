@@ -52,8 +52,8 @@ Trade trade(std::string_view symbol) {
                  .id = 1};
 }
 
-const SessionEnd kMdClosed{.md = Ended{.reason = "peer closed the connection", .clean = true},
-                           .oe = std::nullopt};
+const SessionEnd kOeClosed{.md = std::nullopt,
+                           .oe = Ended{.reason = "peer closed the connection", .clean = true}};
 
 class Report : public ::testing::Test {
 protected:
@@ -69,10 +69,10 @@ TEST_F(Report, FullLayout) {
     (void)engine.on_message(trade("SYNTH3"));
     (void)engine.on_message(trade("SYNTH3"));
 
-    EXPECT_EQ(format_report(engine, kMdClosed),
+    EXPECT_EQ(format_report(engine, kOeClosed),
               "=== SLIPSTREAM EXECUTION REPORT ===\n"
               "symbol              SYNTH1\n"
-              "ended by            market data (peer closed the connection)\n"
+              "ended by            order entry (peer closed the connection)\n"
               "quotes              2 consumed, 1 discarded (other symbols)\n"
               "trades              1 consumed, 2 discarded (other symbols)\n"
               "final bid           250@22.0000\n"
@@ -81,10 +81,10 @@ TEST_F(Report, FullLayout) {
 }
 
 TEST_F(Report, NothingReceived) {
-    EXPECT_EQ(format_report(engine, kMdClosed),
+    EXPECT_EQ(format_report(engine, kOeClosed),
               "=== SLIPSTREAM EXECUTION REPORT ===\n"
               "symbol              SYNTH1\n"
-              "ended by            market data (peer closed the connection)\n"
+              "ended by            order entry (peer closed the connection)\n"
               "quotes              0 consumed, 0 discarded (other symbols)\n"
               "trades              0 consumed, 0 discarded (other symbols)\n"
               "final bid           none\n"
@@ -94,13 +94,13 @@ TEST_F(Report, NothingReceived) {
 
 TEST_F(Report, OneQuoteIsSingular) {
     ASSERT_TRUE(engine.on_message(quote("SYNTH1", 1 * kSec, 1, 100'000, 1, 100'000)));
-    EXPECT_NE(format_report(engine, kMdClosed).find("(1 quote in the last 30000 ms)"),
+    EXPECT_NE(format_report(engine, kOeClosed).find("(1 quote in the last 30000 ms)"),
               std::string::npos);
 }
 
 TEST_F(Report, EmptySideIsNone) {
     ASSERT_TRUE(engine.on_message(quote("SYNTH1", 1 * kSec, 0, 0, 150, 1'012'500)));
-    const std::string report = format_report(engine, kMdClosed);
+    const std::string report = format_report(engine, kOeClosed);
     EXPECT_NE(report.find("final bid           none\n"), std::string::npos) << report;
     EXPECT_NE(report.find("final ask           150@101.2500\n"), std::string::npos) << report;
 }
@@ -113,15 +113,17 @@ TEST_F(Report, OrderEntryEndedAbnormally) {
               std::string::npos);
 }
 
-TEST_F(Report, BothEnded) {
+TEST_F(Report, MarketDataFinishedFirst) {
+    // The usual end of a replay: MD runs out of quotes, OE keeps going until its last trade.
     const SessionEnd end{.md = Ended{.reason = "a", .clean = true},
                          .oe = Ended{.reason = "b", .clean = true}};
-    EXPECT_NE(format_report(engine, end).find("market data (a) and order entry (b)\n"),
+    EXPECT_NE(format_report(engine, end).find("ended by            order entry (b), after market "
+                                              "data (a)\n"),
               std::string::npos);
 }
 
 TEST(SessionEnd, CleanOnlyIfEveryEndWasClean) {
-    EXPECT_TRUE(kMdClosed.clean());
+    EXPECT_TRUE(kOeClosed.clean());
     EXPECT_FALSE(
         (SessionEnd{.md = std::nullopt, .oe = Ended{.reason = "reset", .clean = false}}.clean()));
     EXPECT_FALSE((SessionEnd{.md = Ended{.reason = "eof", .clean = true},

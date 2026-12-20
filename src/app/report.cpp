@@ -31,15 +31,16 @@ std::string format_level(const std::optional<engine::Level>& level) {
     return level ? std::format("{}@{}", level->qty, level->px) : std::string{"none"};
 }
 
+/// Order entry ends the session; market data may have finished before it (Assumption 13).
 std::string format_ended(const SessionEnd& end) {
-    std::string out;
-    if (end.md) {
-        out += std::format("market data ({})", end.md->reason);
+    if (end.oe && end.md) {
+        return std::format("order entry ({}), after market data ({})", end.oe->reason,
+                           end.md->reason);
     }
     if (end.oe) {
-        out += std::format("{}order entry ({})", out.empty() ? "" : " and ", end.oe->reason);
+        return std::format("order entry ({})", end.oe->reason);
     }
-    return out;
+    return end.md ? std::format("market data ({})", end.md->reason) : std::string{"unknown"};
 }
 
 }  // namespace

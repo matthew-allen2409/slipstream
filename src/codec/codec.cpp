@@ -199,8 +199,7 @@ std::expected<Trade, DecodeError> decode_trade(std::span<const std::byte> body) 
 
     const auto symbol{read_symbol(body, trade::symbol)};
     const auto aggressor{load_le<decltype(Trade::aggressor)>(body, trade::aggressor)};
-    if (!symbol || (aggressor != Aggressor::Buy && aggressor != Aggressor::Sell &&
-                    aggressor != Aggressor::Unknown)) [[unlikely]] {
+    if (!symbol || (aggressor != Aggressor::Buy && aggressor != Aggressor::Sell)) [[unlikely]] {
         return std::unexpected{DecodeError::BadField};
     }
 

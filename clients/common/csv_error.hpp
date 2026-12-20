@@ -24,7 +24,7 @@ enum class CsvErrorKind : std::uint8_t {
     BadSymbol,               ///< The symbol is empty or too long.
     BadPrice,                ///< A price field is not a valid fixed-point decimal.
     BadQty,                  ///< A quantity field is not a valid unsigned integer.
-    BadAggressor,            ///< The aggressor is not "B", "S" or blank.
+    BadAggressor,            ///< The aggressor is not "B" or "S" (blank included).
     TimestampWentBackwards,  ///< The row's timestamp is earlier than the previous row's.
 };
 

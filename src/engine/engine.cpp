@@ -85,10 +85,6 @@ Decision Engine::on_message(const codec::Trade& trade) noexcept {
         return reject(RejectReason::Halted);
     }
 
-    if (trade.aggressor == codec::Aggressor::Unknown) {
-        return reject(RejectReason::BadSide);
-    }
-
     if (trade.qty > m_config.max_quantity) {
         return reject(RejectReason::MaxQuantity);
     }
@@ -119,8 +115,6 @@ Decision Engine::on_message(const codec::Trade& trade) noexcept {
             }
             break;
         }
-        case codec::Aggressor::Unknown:
-            return reject(RejectReason::BadSide);  // unreachable: rejected above
     }
 
     if (!m_participation.allows(trade.qty) || !m_participation.record(m_now_ns, trade.qty)) {

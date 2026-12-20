@@ -126,10 +126,10 @@ bool takes_value(std::string_view flag) {
 std::string_view usage() noexcept {
     return R"(usage: slipstream [options]
   --symbol SYM              instrument to trade; others are discarded (default SYNTH1)
-  --max-quantity N          ceiling on any single trade
-  --participation-cap F     fraction in [0,1], e.g. 0.15
+  --max-quantity N          ceiling on any single trade (default 500)
+  --participation-cap F     fraction in [0,1] (default 0.15)
   --vwap-window-ms N        trailing rolling VWAP window (default 30000)
-  --band-bps F              required edge in basis points, e.g. 25.5
+  --band-bps F              required edge in basis points (default 25.5)
   --md-host H --md-port P   market data listen address (default 127.0.0.1:14200)
   --oe-host H --oe-port P   order entry listen address (default 127.0.0.1:14300)
                             port 0 picks a free port; the one chosen is printed

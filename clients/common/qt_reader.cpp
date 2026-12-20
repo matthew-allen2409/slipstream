@@ -129,14 +129,12 @@ template <std::unsigned_integral T>
 
 /// @brief Parses a trade's aggressor field.
 ///
-/// "B" is Buy, "S" is Sell, and an empty field is Unknown. Matching is exact and case-sensitive.
+/// "B" is Buy and "S" is Sell. Matching is exact and case-sensitive. A trade must have a side, so
+/// a blank field is an error like any other text (README Assumption 8).
 ///
-/// @return The aggressor, or std::nullopt for any other text.
+/// @return The aggressor, or std::nullopt for any other text, including blank.
 [[nodiscard]] constexpr std::optional<codec::Aggressor> parse_aggressor(
     std::string_view str) noexcept {
-    if (str.empty()) {
-        return codec::Aggressor::Unknown;
-    }
     if (str == "B") {
         return codec::Aggressor::Buy;
     }
