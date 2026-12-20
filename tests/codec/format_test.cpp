@@ -41,7 +41,7 @@ TEST(MessageFormat, Trade) {
 }
 
 TEST(MessageFormat, AggressorIsWireChar) {
-    EXPECT_EQ(std::format("{}{}{}", Aggressor::Buy, Aggressor::Sell, Aggressor::Unknown), "BS?");
+    EXPECT_EQ(std::format("{}{}", Aggressor::Buy, Aggressor::Sell), "BS");
 }
 
 TEST(MessageFormat, NewOrder) {

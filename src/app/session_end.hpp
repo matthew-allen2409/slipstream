@@ -15,11 +15,11 @@ struct Ended {
     bool clean = false;  ///< True only for an orderly close after a whole frame: the normal end.
 };
 
-/// @brief How a session ended: why each client that ended it did. At least one is set (both, if
-///   both ended in the same poll round).
+/// @brief How a session ended. Order entry ends it (README Assumption 13), so after a session
+///   `oe` is set; `md` is set too if market data finished first (or in the same poll round).
 struct SessionEnd {
-    std::optional<Ended> md;  ///< Set if market data ended the session.
-    std::optional<Ended> oe;  ///< Set if order entry ended the session.
+    std::optional<Ended> md;  ///< Set if market data finished, and why.
+    std::optional<Ended> oe;  ///< Set when order entry finished, which ends the session.
 
     /// @brief True if every client that ended the session closed cleanly.
     [[nodiscard]] bool clean() const noexcept {

@@ -180,10 +180,9 @@ TEST(ParseRow, TradeIdFollowsLineNotCallCount) {
 }
 
 TEST(ParseRow, Aggressor) {
-    const std::array<std::pair<std::string_view, Aggressor>, 3> cases{{
+    const std::array<std::pair<std::string_view, Aggressor>, 2> cases{{
         {"B", Aggressor::Buy},
         {"S", Aggressor::Sell},
-        {"", Aggressor::Unknown},  // Blank on a trade becomes '?' (README Assumption 8).
     }};
     for (const auto& [text, expected] : cases) {
         const auto row = parse(trade_fields("09:30:00.190", "SYNTH2", "248.53", "65", text));
@@ -417,6 +416,8 @@ INSTANTIATE_TEST_SUITE_P(
                       FieldErrorCase{Column::Qty, "", CsvErrorKind::BadQty},
                       FieldErrorCase{Column::Qty, "0x10", CsvErrorKind::BadQty},
                       FieldErrorCase{Column::Qty, "4294967296", CsvErrorKind::BadQty},
+                      FieldErrorCase{Column::Aggressor, "", CsvErrorKind::BadAggressor},
+                      FieldErrorCase{Column::Aggressor, "?", CsvErrorKind::BadAggressor},
                       FieldErrorCase{Column::Aggressor, "X", CsvErrorKind::BadAggressor},
                       FieldErrorCase{Column::Aggressor, "b", CsvErrorKind::BadAggressor},
                       FieldErrorCase{Column::Aggressor, "BS", CsvErrorKind::BadAggressor},

@@ -18,7 +18,7 @@ enum class DecodeError : std::uint8_t {
     BadVersion,   ///< header.version != kProtocolVersion
     UnknownType,  ///< msg_type not in MsgType
     BadBodyLen,   ///< body_len != expected_body_size(msg_type)
-    BadField,     ///< e.g. aggressor not in {'B','S','?'}, session state > 2
+    BadField,     ///< e.g. aggressor not in {'B','S'}, session state > 2
 };
 
 /// @brief Why a message could not be encoded.

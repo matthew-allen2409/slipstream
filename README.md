@@ -123,17 +123,17 @@ shared clock. Run any binary with `--help` for the full list of options.
 
 ### Engine options
 
-| Option                       | Description                                         |
-|------------------------------|-----------------------------------------------------|
-| `--symbol SYM`               | Instrument to trade; all other symbols are discarded |
-| `--max-quantity N`           | Ceiling on any single trade                         |
-| `--participation-cap F`      | Fraction of market volume in `[0, 1]`, e.g. `0.15`  |
-| `--vwap-window-ms N`         | Length of the trailing VWAP window                  |
-| `--band-bps F`               | Required edge versus VWAP, in basis points          |
-| `--md-host H --md-port P`    | Market-data listen address                          |
-| `--oe-host H --oe-port P`    | Order-entry listen address                          |
-| `--transport tcp\|udp\|grpc` | Feed transport (default `tcp`; `udp`/`grpc` are M4) |
-| `-v`, `--verbose`            | One line per `--symbol` quote (ts, L1, VWAP) and trade |
+| Option                       | Description                                         | Default          |
+|------------------------------|-----------------------------------------------------|------------------|
+| `--symbol SYM`               | Instrument to trade; all other symbols are discarded | `SYNTH1`        |
+| `--max-quantity N`           | Ceiling on any single trade                         | `500`            |
+| `--participation-cap F`      | Fraction of market volume in `[0, 1]`               | `0.15`           |
+| `--vwap-window-ms N`         | Length of the trailing VWAP window                  | `30000`          |
+| `--band-bps F`               | Required edge versus VWAP, in basis points          | `25.5`           |
+| `--md-host H --md-port P`    | Market-data listen address                          | `127.0.0.1:14200` |
+| `--oe-host H --oe-port P`    | Order-entry listen address                          | `127.0.0.1:14300` |
+| `--transport tcp\|udp\|grpc` | Feed transport (`udp`/`grpc` are M4)                | `tcp`            |
+| `-v`, `--verbose`            | One line per `--symbol` quote (ts, L1, VWAP) and trade decision | off |
 
 Every option has a default (`SYNTH1`, a 30 s window, ports 14200/14300), so `slipstream` runs
 with none. A port of 0 picks a free one, and the port chosen is printed. On exit `slipstream`
@@ -191,7 +191,10 @@ here, and code cites them as "README Assumption N".
    than 4 decimal places is rejected as a bad row rather than rounded (the supplied file has
    none).
 8. **Aggressor.** The CSV's `Aggressor` column (missing from §5's sample) is authoritative for
-   trades. A blank aggressor on a trade becomes `'?'` (Unknown); quotes leave it blank.
+   trades, and must be `B` or `S`. A trade with any other value, blank included, is a bad row,
+   like an unparseable price (Assumption 7). There is no "unknown" side on the wire either:
+   `slipstream` rejects a Trade frame whose aggressor isn't `B` or `S` as malformed. Quotes
+   leave the column blank.
 
 **Clients and session**
 
@@ -209,8 +212,12 @@ here, and code cites them as "README Assumption N".
     clients' addresses, but `slipstream` is the side that binds and listens (M2), so they are
     its listen addresses.
 13. **Startup and teardown.** `slipstream` accepts one MD and one OE connection, in either order;
-    further connections are refused. Once both are connected it sends OPEN to both. When either
-    client disconnects, it closes the other connection and prints its report.
+    further connections are refused. Once both are connected it sends OPEN to both. The session
+    lasts as long as the **order-entry** client: trades are what `slipstream` judges, so it ends
+    when OE disconnects, closing the MD connection, then prints its report. If MD finishes first
+    (the usual case: a file's last rows are often trades), `slipstream` stops reading MD and
+    keeps answering trades until OE finishes. §2's aside says either client closing ends the
+    session; that would silently drop every trade after the last quote.
 
 **Rolling VWAP**
 
@@ -255,10 +262,11 @@ here, and code cites them as "README Assumption N".
     with no ask, or a sell with no bid, is rejected (no book).
 21. **Max quantity rejects, never clips.** `qty > --max-quantity` is rejected. Clipping would
     invent a trade that never happened; this is a replay of real trades.
-22. **Unknown aggressor.** A trade whose aggressor is `?` has no side to test and is rejected.
+22. **Every trade has a side.** Because the aggressor is always `B` or `S` (Assumption 8), the
+    engine needs no "unknown side" gate, and every `NewOrder` echoes a real side, as §4.1
+    requires.
 23. **Gate order.** Gates run in a fixed order and the first failure is the reported reason:
-    warm-up → halted → unknown side → max quantity → quote floor → no book → band →
-    participation. Participation is last because it is the only gate with state, and only a
+    warm-up → halted → max quantity → quote floor → no book → band → participation. Participation is last because it is the only gate with state, and only a
     trade that passed everything else may count toward it.
 24. **HALT.** During HALT every `--symbol` trade is answered `R` (halted); quotes keep updating
     the book and VWAP. Halted trades do not count toward participation.

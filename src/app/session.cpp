@@ -4,6 +4,8 @@
 
 #include <array>
 #include <cerrno>
+#include <chrono>
+#include <cstdint>
 #include <expected>
 #include <format>
 #include <optional>
@@ -15,6 +17,7 @@
 #include <utility>
 #include <variant>
 
+#include "app/new_order.hpp"
 #include "codec/codec.hpp"
 #include "codec/error.hpp"
 #include "codec/format.hpp"
@@ -42,17 +45,11 @@ constexpr codec::MsgType type_of() {
     }
 }
 
-/// Whether the engine kept a message (it is for --symbol) rather than discarding it, or why the
-/// session must end (an engine error is fatal).
-std::expected<bool, Ended> consumed(
-    const std::expected<engine::Filter, engine::EngineError>& outcome) {
-    if (!outcome) {
-        return std::unexpected{Ended{.reason = std::string{engine::to_string(outcome.error())}}};
-    }
-    return *outcome == engine::Filter::Consumed;
-}
-std::expected<bool, Ended> consumed(const engine::Decision& decision) {
-    return decision.verdict != engine::Verdict::Discarded;
+/// Now, as nanoseconds since the Unix epoch: a NewOrder's send time (Assumption 25).
+std::uint64_t wall_clock_ns() {
+    const auto since_epoch = std::chrono::system_clock::now().time_since_epoch();
+    return static_cast<std::uint64_t>(
+        std::chrono::duration_cast<std::chrono::nanoseconds>(since_epoch).count());
 }
 
 /// True if poll() reported @p fd as worth a receive(): readable, closed (POLLHUP) or broken
@@ -83,10 +80,15 @@ std::expected<void, std::string> Session::broadcast(const codec::SessionControl&
 }
 
 std::expected<SessionEnd, std::string> Session::run() {
+    // The session lasts as long as order entry: trades are what we judge. If market data finishes
+    // first, stop watching it and keep answering trades until order entry finishes too (README
+    // Assumption 13). Those later trades are judged on feed time, so once the last quotes age
+    // out of the window they are rejected (thin window) rather than judged on a stale VWAP.
     SessionEnd end;
-    while (!end.md && !end.oe) {
+    while (!end.oe) {
         std::array<::pollfd, 2> fds{
-            ::pollfd{.fd = m_md.native_handle(), .events = POLLIN, .revents = 0},
+            // poll() skips a negative fd: market data is no longer watched once it has ended.
+            ::pollfd{.fd = end.md ? -1 : m_md.native_handle(), .events = POLLIN, .revents = 0},
             ::pollfd{.fd = m_oe.native_handle(), .events = POLLIN, .revents = 0},
         };
 
@@ -99,9 +101,11 @@ std::expected<SessionEnd, std::string> Session::run() {
                                                std::generic_category().message(err))};
         }
 
-        if (ready(fds[0])) {
+        if (!end.md && ready(fds[0])) {
             if (auto served = serve<codec::Quote>(m_md, "md"); !served) {
                 end.md = std::move(served.error());
+                std::println("market data ended ({}); serving order entry until it finishes",
+                             end.md->reason);
             }
         }
         if (ready(fds[1])) {
@@ -150,12 +154,34 @@ std::expected<void, Ended> Session::dispatch(const codec::Frame& frame, std::str
             Ended{.reason = std::format("bad message body: {}", codec::to_string(msg.error()))}};
     }
 
-    const auto kept = consumed(m_engine.on_message(*msg));
-    if (!kept) {
-        return std::unexpected{kept.error()};
+    return handle(*msg, name);
+}
+
+std::expected<void, Ended> Session::handle(const codec::Quote& quote, std::string_view name) {
+    const auto outcome = m_engine.on_message(quote);
+    if (!outcome) {
+        return std::unexpected{Ended{.reason = std::string{engine::to_string(outcome.error())}}};
     }
-    if (*kept && m_verbose) {
-        print_consumed(*msg, name);
+    if (*outcome == engine::Filter::Consumed && m_verbose) {
+        print_consumed(quote, name);
+    }
+    return {};
+}
+
+std::expected<void, Ended> Session::handle(const codec::Trade& trade, std::string_view name) {
+    const engine::Decision decision = m_engine.on_message(trade);
+    if (decision.verdict == engine::Verdict::Discarded) {
+        return {};  // other symbols are never answered (Assumption 9)
+    }
+
+    // Always on m_oe: orders go to the order-entry client whichever stream the trade came in on.
+    const std::uint64_t id = m_next_order_id++;
+    if (auto sent = m_oe.send(make_new_order(trade, decision, id, wall_clock_ns())); !sent) {
+        return std::unexpected{
+            Ended{.reason = std::format("cannot send NewOrder {}: {}", id, sent.error())}};
+    }
+    if (m_verbose) {
+        print_decision(trade, decision, id, name);
     }
     return {};
 }
@@ -167,8 +193,17 @@ void Session::print_consumed(const codec::Quote& quote, std::string_view name) c
                  format_side(book.ask()), vwap ? std::format("{}", *vwap) : std::string{"none"});
 }
 
-void Session::print_consumed(const codec::Trade& trade, std::string_view name) {
-    std::println("{}: {}", name, trade);
+void Session::print_decision(const codec::Trade& trade, const engine::Decision& decision,
+                             std::uint64_t client_order_id, std::string_view name) const {
+    const auto& book = m_engine.book();
+    const auto vwap = m_engine.vwap();
+    const std::string verdict = decision.accepted()
+                                    ? std::string{"A"}
+                                    : std::format("R ({})", engine::to_string(decision.reason));
+    std::println("{}: trade={} ts={} side={} qty={} px={} bid={} ask={} vwap={} -> order={} {}",
+                 name, trade.id, trade.ts_ns, trade.aggressor, trade.qty, trade.px,
+                 format_side(book.bid()), format_side(book.ask()),
+                 vwap ? std::format("{}", *vwap) : std::string{"none"}, client_order_id, verdict);
 }
 
 }  // namespace slipstream::app

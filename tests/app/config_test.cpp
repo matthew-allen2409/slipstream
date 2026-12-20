@@ -41,6 +41,11 @@ TEST(ParseArgs, NoOptionsGivesDefaults) {
     EXPECT_EQ(config->oe.port, 14300);
     EXPECT_EQ(config->engine.symbol.view(), "SYNTH1") << "until --symbol is parsed";
     EXPECT_EQ(config->engine.vwap_window_ns, 30'000'000'000U) << "30 s until --vwap-window-ms";
+    // The spec's §2.1 example values, so a bare `slipstream` runs without rejecting everything.
+    EXPECT_EQ(config->engine.max_quantity, 500U);
+    EXPECT_EQ(config->engine.participation_cap_ppm, 150'000U) << "0.15";
+    EXPECT_EQ(config->engine.band_tenth_bps, 255U) << "25.5 bps";
+    EXPECT_EQ(config->engine.warmup_min_quotes, 10U);
     EXPECT_FALSE(config->verbose);
 }
 

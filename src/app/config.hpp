@@ -25,10 +25,14 @@ struct Endpoint {
 
 /// @brief Fully parsed and validated startup configuration.
 struct Config {
-    /// Engine thresholds. Until the flags are parsed: SYNTH1 and a 30 s VWAP window (the
-    /// README's example --vwap-window-ms 30000).
+    /// Engine thresholds. Every flag has a default, the spec's §2.1 example, so a bare
+    /// `slipstream` runs: SYNTH1, max quantity 500, participation cap 0.15, a 30 s VWAP window
+    /// and a 25.5 bp band.
     engine::EngineConfig engine{.symbol = *core::Symbol::from_string("SYNTH1"),
-                                .vwap_window_ns = 30'000'000'000};
+                                .max_quantity = 500,
+                                .participation_cap_ppm = 150'000,
+                                .vwap_window_ns = 30'000'000'000,
+                                .band_tenth_bps = 255};
     Endpoint md{.host = "127.0.0.1", .port = 14200};  ///< Market data listen address.
     Endpoint oe{.host = "127.0.0.1", .port = 14300};  ///< Order entry listen address.
     Transport transport = Transport::Tcp;             ///< Feed transport.

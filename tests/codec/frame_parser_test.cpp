@@ -305,7 +305,7 @@ TEST(FrameParser, EveryMessageTypeParsesAndDecodes) {
                                            .ts_ns = 1,
                                            .qty = 2,
                                            .px = Price::from_raw(3),
-                                           .aggressor = Aggressor::Unknown,
+                                           .aggressor = Aggressor::Sell,
                                            .id = 4},
                                      MsgType::Trade);
     expect_round_trip_through_parser(Heartbeat{.ts_ns = 1}, MsgType::Heartbeat);

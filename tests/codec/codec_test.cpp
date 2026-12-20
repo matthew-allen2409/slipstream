@@ -332,8 +332,15 @@ TEST(Decode, TradeRejectsUnknownAggressor) {
     EXPECT_EQ(msg.error(), DecodeError::BadField);
 }
 
+TEST(Decode, TradeRejectsQuestionMarkAggressor) {
+    // Every trade has a side; there is no "unknown" on the wire (README Assumption 8).
+    const auto msg = decode_trade(corrupt(kTradeBytes, trade::aggressor, '?'));
+    ASSERT_FALSE(msg.has_value());
+    EXPECT_EQ(msg.error(), DecodeError::BadField);
+}
+
 TEST(Decode, TradeAcceptsAllValidAggressors) {
-    for (const char c : {'B', 'S', '?'}) {
+    for (const char c : {'B', 'S'}) {
         const auto msg =
             decode_trade(corrupt(kTradeBytes, trade::aggressor, static_cast<unsigned>(c)));
         ASSERT_TRUE(msg.has_value()) << "aggressor " << c;
@@ -403,7 +410,7 @@ TEST(RoundTrip, TradeEdgeValues) {
                             .ts_ns = std::numeric_limits<std::uint64_t>::max(),
                             .qty = std::numeric_limits<std::uint32_t>::max(),
                             .px = Price::from_raw(-12'345),
-                            .aggressor = Aggressor::Unknown,
+                            .aggressor = Aggressor::Sell,
                             .id = std::numeric_limits<std::int64_t>::min()},
                       decode_trade);
     expect_round_trip(

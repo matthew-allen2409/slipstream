@@ -29,7 +29,7 @@ struct NoSpecFormatter {
 
 }  // namespace slipstream::codec::detail
 
-/// @brief Formats an Aggressor as its wire character ('B', 'S', '?').
+/// @brief Formats an Aggressor as its wire character ('B', 'S').
 template <>
 struct std::formatter<slipstream::codec::Aggressor> : std::formatter<char> {
     auto format(slipstream::codec::Aggressor a, std::format_context& ctx) const {

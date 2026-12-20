@@ -61,7 +61,7 @@ inline constexpr std::size_t symbol = 0;      // char[12]
 inline constexpr std::size_t ts_ns = 12;      // uint64
 inline constexpr std::size_t qty = 20;        // uint32
 inline constexpr std::size_t px = 24;         // int64
-inline constexpr std::size_t aggressor = 32;  // char: 'B', 'S', '?'
+inline constexpr std::size_t aggressor = 32;  // char: 'B', 'S'
 inline constexpr std::size_t id = 33;         // int64
 inline constexpr std::size_t kSize = 41;
 static_assert(ts_ns == symbol + core::Symbol::kSize);

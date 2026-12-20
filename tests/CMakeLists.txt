@@ -18,6 +18,7 @@ add_executable(slipstream_tests
     codec/frame_parser_test.cpp
     codec/wire_test.cpp
     app/config_test.cpp
+    app/new_order_test.cpp
     app/report_test.cpp
     core/fixed_point_test.cpp
     core/format_test.cpp

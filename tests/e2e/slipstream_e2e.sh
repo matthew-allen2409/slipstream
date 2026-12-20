@@ -8,7 +8,10 @@
 #      the spec's VWAP straight from the CSV, from scratch at every quote;
 #   2. only --symbol quotes reached the engine: the report's consumed/discarded counts match;
 #   3. both clients got OPEN (each replayed its whole file) and all three programs exit 0;
-#   4. the report is printed.
+#   4. the report is printed;
+#   5. every --symbol trade was answered with exactly one NewOrder (M3 ticket 6): the OE client
+#      printed one per --symbol trade slipstream consumed, none for other symbols, with order IDs 1, 2, 3, ... in
+#      order, each matching slipstream's own --verbose decision line.
 #
 # Usage: tests/e2e/slipstream_e2e.sh [BUILD_DIR]
 #   BUILD_DIR defaults to build/debug. Build it first: cmake --build --preset debug
@@ -96,5 +99,26 @@ grep -q "Rows read: $rows" "$work/oe.err" || fail "oe_client did not replay all 
 grep -qx '=== SLIPSTREAM EXECUTION REPORT ===' "$work/slipstream.out" || fail "no report printed"
 grep -q '^rolling VWAP  ' "$work/slipstream.out" || fail "report has no rolling VWAP line"
 
+# 5. One NewOrder per --symbol trade slipstream consumed, received by the OE client. Counted from
+#    the report, not the fixture: the session ends when the first client finishes (Assumption
+#    13), so trades after the last quote are never sent.
+trades="$(sed -n 's/^trades  *\([0-9]*\) consumed.*/\1/p' "$work/slipstream.out")"
+[[ -n "$trades" && "$trades" -gt 0 ]] || fail "report shows no $symbol trades consumed"
+grep '^NewOrder{' "$work/oe.out" >"$work/orders" || true
+[[ "$(wc -l <"$work/orders")" -eq "$trades" ]] ||
+    fail "expected $trades NewOrders (one per $symbol trade consumed), oe_client printed $(wc -l <"$work/orders")"
+grep -v "^NewOrder{id=[0-9]* $symbol " "$work/orders" >"$work/other" &&
+    fail "NewOrder for a symbol other than $symbol: $(head -1 "$work/other")"
+sed 's/^NewOrder{id=\([0-9]*\) .*/\1/' "$work/orders" >"$work/ids"
+seq 1 "$trades" | diff -u - "$work/ids" >"$work/diff" ||
+    { cat "$work/diff" >&2; fail "order IDs should be 1..$trades in order"; }
+# Each order's ID, status and trade ID as slipstream decided them, and as the client got them.
+sed -n 's/^oe: trade=\([-0-9]*\) .* -> order=\([0-9]*\) \([AR]\).*/\2 \3 \1/p' \
+    "$work/slipstream.out" >"$work/decided"
+sed 's/^NewOrder{id=\([0-9]*\) .* status=\([AR]\) .* trade_id=\([-0-9]*\) .*/\1 \2 \3/' \
+    "$work/orders" >"$work/received"
+diff -u "$work/decided" "$work/received" >"$work/diff" ||
+    { cat "$work/diff" >&2; fail "the NewOrders received differ from slipstream's decisions"; }
+
 echo "PASS: $(wc -l <"$work/expected") $symbol quotes match the reference VWAP" \
-    "($consumed consumed, $discarded discarded)"
+    "($consumed consumed, $discarded discarded); $trades trades answered with NewOrders"
