@@ -3,6 +3,7 @@
 /// @file
 /// @brief Command-line configuration for the slipstream binary.
 
+#include <chrono>
 #include <cstdint>
 #include <expected>
 #include <span>
@@ -37,7 +38,14 @@ struct Config {
     Endpoint oe{.host = "127.0.0.1", .port = 14300};  ///< Order entry listen address.
     Transport transport = Transport::Tcp;             ///< Feed transport.
     bool verbose = false;  ///< --verbose: one line per consumed quote (ts, L1, VWAP) and trade.
+    /// --heartbeat-ms: how long the OE client may be silent before it gets a heartbeat. The
+    /// spec's 5 s; settable so tests needn't wait that long. At most an hour (kMaxHeartbeatMs),
+    /// so a poll() timeout in milliseconds fits an int.
+    std::chrono::milliseconds heartbeat_interval{5000};
 };
+
+/// @brief The largest --heartbeat-ms: one hour.
+inline constexpr std::uint32_t kMaxHeartbeatMs = 3'600'000;
 
 /// @brief Why parse_args() did not produce a Config.
 ///

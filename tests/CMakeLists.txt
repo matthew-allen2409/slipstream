@@ -20,6 +20,7 @@ add_executable(slipstream_tests
     app/config_test.cpp
     app/new_order_test.cpp
     app/report_test.cpp
+    app/staleness_timer_test.cpp
     core/fixed_point_test.cpp
     core/format_test.cpp
     core/int128_test.cpp
@@ -73,3 +74,8 @@ set_tests_properties(e2e.oe_client PROPERTIES TIMEOUT 60)
 add_test(NAME e2e.slipstream
     COMMAND "${CMAKE_CURRENT_SOURCE_DIR}/e2e/slipstream_e2e.sh" "${PROJECT_BINARY_DIR}")
 set_tests_properties(e2e.slipstream PROPERTIES TIMEOUT 60)
+
+# The staleness heartbeat: a 1 s OE gap with --heartbeat-ms 400 gives exactly two.
+add_test(NAME e2e.heartbeat
+    COMMAND "${CMAKE_CURRENT_SOURCE_DIR}/e2e/heartbeat_e2e.sh" "${PROJECT_BINARY_DIR}")
+set_tests_properties(e2e.heartbeat PROPERTIES TIMEOUT 60)

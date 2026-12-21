@@ -1,0 +1,21 @@
+# End-to-end fixture for the staleness heartbeat (M3 ticket 8). Run with --heartbeat-ms 400.
+# SYNTH1 quotes every 100 ms for 1.2 s keep market data busy throughout. Trades every 100 ms
+# (steady: no heartbeat), then a 1 s gap (.250 -> 1.250) with no OE messages, while quotes keep
+# arriving: heartbeats at about .650 and 1.050, two, each 200 ms clear of the next event.
+09:30:00.000,Q,SYNTH1,101.20,100,101.30,100,,,
+09:30:00.050,T,SYNTH1,,,,,101.25,10,B
+09:30:00.100,Q,SYNTH1,101.21,100,101.31,100,,,
+09:30:00.150,T,SYNTH1,,,,,101.25,10,S
+09:30:00.200,Q,SYNTH1,101.22,100,101.32,100,,,
+09:30:00.250,T,SYNTH1,,,,,101.25,10,B
+09:30:00.300,Q,SYNTH1,101.23,100,101.33,100,,,
+09:30:00.400,Q,SYNTH1,101.24,100,101.34,100,,,
+09:30:00.500,Q,SYNTH1,101.25,100,101.35,100,,,
+09:30:00.600,Q,SYNTH1,101.26,100,101.36,100,,,
+09:30:00.700,Q,SYNTH1,101.27,100,101.37,100,,,
+09:30:00.800,Q,SYNTH1,101.28,100,101.38,100,,,
+09:30:00.900,Q,SYNTH1,101.29,100,101.39,100,,,
+09:30:01.000,Q,SYNTH1,101.20,100,101.30,100,,,
+09:30:01.100,Q,SYNTH1,101.21,100,101.31,100,,,
+09:30:01.200,Q,SYNTH1,101.22,100,101.32,100,,,
+09:30:01.250,T,SYNTH1,,,,,101.25,10,S

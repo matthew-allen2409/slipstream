@@ -34,8 +34,9 @@ InboundResult decode_inbound(std::span<const std::byte> body) {
     return Inbound{*msg};
 }
 
-/// The wire type of a decoded message, for UnexpectedMessage.
-codec::MsgType type_of(const Inbound& msg) {
+}  // namespace
+
+codec::MsgType type_of(const Inbound& msg) noexcept {
     return std::visit(
         [](const auto& m) {
             using M = std::decay_t<decltype(m)>;
@@ -50,8 +51,6 @@ codec::MsgType type_of(const Inbound& msg) {
         },
         msg);
 }
-
-}  // namespace
 
 std::string describe(const ReplaySessionError& err) {
     return std::visit(
@@ -79,7 +78,7 @@ std::expected<ReplaySession, ReplaySessionError> ReplaySession::connect(std::str
     return ReplaySession{std::move(*stream)};
 }
 
-std::expected<void, ReplaySessionError> ReplaySession::wait_for_open() {
+std::expected<OpenResult, ReplaySessionError> ReplaySession::wait_for_open() {
     for (;;) {
         auto msg = next_message();
         if (!msg) {
@@ -89,17 +88,20 @@ std::expected<void, ReplaySessionError> ReplaySession::wait_for_open() {
             // Nothing complete buffered, so blocking here is fine: there is nothing else to do
             // until OPEN arrives.
             if (auto received = receive(); !received) {
-                return received;
+                return std::unexpected{received.error()};
             }
             continue;
         }
 
         const auto* control = std::get_if<codec::SessionControl>(&**msg);
-        if (control == nullptr || control->state != codec::SessionState::Open) {
-            // A NewOrder or Heartbeat, or HALT / CLOSE before the session has opened.
-            return std::unexpected{ReplaySessionError{UnexpectedMessage{type_of(**msg)}}};
+        if (control != nullptr && control->state == codec::SessionState::Open) {
+            return OpenResult::Opened;  // anything after OPEN stays buffered for next_message()
         }
-        return {};  // anything after OPEN stays buffered for next_message()
+        if (control != nullptr && control->state == codec::SessionState::Close) {
+            return OpenResult::Closed;  // the session ended before it started: a normal end
+        }
+        // A NewOrder or Heartbeat, or HALT before the session has opened.
+        return std::unexpected{ReplaySessionError{UnexpectedMessage{type_of(**msg)}}};
     }
 }
 

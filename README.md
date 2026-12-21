@@ -133,6 +133,7 @@ shared clock. Run any binary with `--help` for the full list of options.
 | `--md-host H --md-port P`    | Market-data listen address                          | `127.0.0.1:14200` |
 | `--oe-host H --oe-port P`    | Order-entry listen address                          | `127.0.0.1:14300` |
 | `--transport tcp\|udp\|grpc` | Feed transport (`udp`/`grpc` are M4)                | `tcp`            |
+| `--heartbeat-ms N`           | Heartbeat the OE client after N ms of its silence   | `5000`           |
 | `-v`, `--verbose`            | One line per `--symbol` quote (ts, L1, VWAP) and trade decision | off |
 
 Every option has a default (`SYNTH1`, a 30 s window, ports 14200/14300), so `slipstream` runs
@@ -205,9 +206,12 @@ here, and code cites them as "README Assumption N".
     The clock starts when the client receives `SessionControl{OPEN}` from `slipstream`, not at
     connect time, so both clients start together however long the other took to connect.
 11. **Client networking in M1.** M1 says "nothing related to sockets", yet the clients must
-    connect to send. The clients use blocking sockets: the MD client only connects, waits for
-    OPEN and sends; the OE client waits in `ppoll` between trades so it can print replies, and
-    half-closes at end of file so late replies aren't lost.
+    connect to send. The clients use blocking sockets. Both wait in `ppoll` on their socket
+    between rows rather than sleeping (`ServerListener`), so they see what the server sends as it
+    arrives: the OE client prints replies, and half-closes at end of file so late replies aren't
+    lost; the MD client sends only quotes but still stops on CLOSE, and notes HALT and OPEN
+    without pausing (a halt stops orders, not market data). Either client exits 0 when the
+    server ends the session: CLOSE (even before OPEN) or hanging up.
 12. **Listen addresses.** §2.1 describes `--md-host/--md-port` and `--oe-host/--oe-port` as the
     clients' addresses, but `slipstream` is the side that binds and listens (M2), so they are
     its listen addresses.
@@ -273,6 +277,14 @@ here, and code cites them as "README Assumption N".
 25. **NewOrder fields.** `client_order_id` starts at 1 and increases by 1 per NewOrder, accepted
     or rejected. `ts_ns` is the absolute send time (`system_clock`). `qty`, `side` and
     `trade_id` echo the trade, and `limit_px` is the trade price.
+26. **Staleness heartbeat.** Silence is measured from the OE client only, on `steady_clock`,
+    starting at OPEN; any OE message (even a trade for another symbol) ends it, and market data
+    never does. After 5 s of silence (`--heartbeat-ms`, settable so tests run fast) `slipstream`
+    logs a warning on stderr and sends `Heartbeat{ts_ns}` (wall time, like a NewOrder), then
+    waits another full interval: one heartbeat per 5 s of silence, however often the loop wakes.
+    It is a deadline, not a tick: `poll()`'s timeout is the time left until it, rounded up to
+    whole milliseconds. Heartbeats continue during HALT, since liveness is separate from trading.
+    A failed heartbeat send ends the session, like a failed NewOrder.
 
 ## Known issues
 
