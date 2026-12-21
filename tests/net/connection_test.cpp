@@ -45,8 +45,6 @@ using slipstream::net::WireMessage;
 using Bytes = std::vector<std::byte>;
 using ReadResult = std::expected<void, ConnectionError>;
 
-// --- fixtures ----------------------------------------------------------------------------------
-
 /// A Connection wrapping the server side of a loopback pair, and the client that feeds it.
 ///
 /// The sockets are blocking, so each test sends *before* calling receive(): its one recv
@@ -140,8 +138,6 @@ const E* error_as(const std::expected<T, ConnectionError>& result) {
     return result ? nullptr : std::get_if<E>(&result.error());
 }
 
-// --- frames ------------------------------------------------------------------------------------
-
 TEST(Connection, NativeHandleIsTheStreams) {
     auto listener = TcpListener::bind("127.0.0.1", 0);
     ASSERT_TRUE(listener.has_value());
@@ -199,7 +195,7 @@ TEST(Connection, HeaderSplitAcrossReadsWaitsForTheRest) {
     const Bytes frame = frame_of(quote(7));
 
     Recorder seen;
-    send(client, std::span(frame).first(2));  // half of the 4-byte header
+    send(client, std::span(frame).first(2));
     ASSERT_TRUE(receive_and_drain(server, seen).has_value());
     EXPECT_TRUE(seen.types.empty());
 
@@ -236,14 +232,12 @@ TEST(Connection, MoreThanOneParserBufferfulArrivesOverSeveralReads) {
     }
 }
 
-// --- how a connection finishes -----------------------------------------------------------------
-
 TEST(Connection, CloseAfterAWholeFrameIsPeerClosed) {
     auto [client, server] = connected_pair();
     send(client, frame_of(quote(1)));
     {
         TcpStream closing = std::move(client);
-    }  // close after a whole frame
+    }
 
     Recorder seen;
     ASSERT_TRUE(receive_and_drain(server, seen).has_value()) << "the data comes before the FIN";
@@ -321,8 +315,6 @@ TEST(Connection, AbortiveCloseIsReset) {
     EXPECT_EQ(err->kind, NetErrorKind::Reset);
 }
 
-// --- pull: receive() and next_frame() ---------------------------------------------------------
-
 TEST(ConnectionPull, NextFrameWithNothingReceivedIsEmpty) {
     auto [client, server] = connected_pair();
     const auto frame = server.next_frame();
@@ -331,8 +323,6 @@ TEST(ConnectionPull, NextFrameWithNothingReceivedIsEmpty) {
 }
 
 TEST(ConnectionPull, CallerCanStopMidDrainAndResumeLater) {
-    // The point of pulling: the caller can stop after any frame (say, to handle an error) and
-    // the rest stay buffered, in order, without another receive().
     auto [client, server] = connected_pair();
     send(client, concat(frame_of(quote(1)), frame_of(quote(2))));
     ASSERT_TRUE(server.receive().has_value());
@@ -365,8 +355,6 @@ TEST(ConnectionPull, BadHeaderErrorRepeats) {
         EXPECT_EQ(*err, DecodeError::BadVersion) << "a stream can't resync: the error sticks";
     }
 }
-
-// --- send --------------------------------------------------------------------------------------
 
 static_assert(WireMessage<Quote>);
 static_assert(WireMessage<SessionControl>);

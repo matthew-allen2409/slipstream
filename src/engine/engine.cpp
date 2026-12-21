@@ -47,7 +47,6 @@ std::expected<Filter, EngineError> Engine::on_message(const codec::Quote& quote)
     }
     ++m_stats.quotes_consumed;
 
-    // Any --symbol quote starts warm-up, even an empty one: the feed is running (Assumption 18).
     if (!m_open_ns) [[unlikely]] {
         m_open_ns = quote.ts_ns;
     }

@@ -37,7 +37,7 @@ bool accept_into(net::TcpListener& listener, std::optional<net::TcpStream>& slot
     auto stream = listener.accept();
     if (!stream) {
         if (stream.error().kind == net::NetErrorKind::WouldBlock) {
-            return true;  // the client went away before we accepted it; nothing to do
+            return true;
         }
         std::println(stderr, "slipstream: cannot accept {} connection: {}", name, stream.error());
         return false;
@@ -59,7 +59,6 @@ std::expected<SessionEnd, std::string> serve_session(engine::Engine& engine, net
     Session session{engine, std::move(md), std::move(oe), config.verbose,
                     config.heartbeat_interval};
 
-    // Both clients are connected: start the session. Same OPEN to both.
     const auto since_epoch = std::chrono::system_clock::now().time_since_epoch();
     const codec::SessionControl open{
         .ts_ns = static_cast<std::uint64_t>(
@@ -95,10 +94,8 @@ int run_server(const Config& config) {
         return 1;
     }
     std::println("listening for market data on {}:{}", config.md.host, md_listener->port());
-    // Flush so whoever is reading our stdout (a pipe or file is block-buffered) sees the ports now.
     std::fflush(stdout);
 
-    // Wait on both listeners at once, so the clients can connect in either order.
     std::optional<net::TcpStream> md_stream;
     std::optional<net::TcpStream> oe_stream;
     while (!md_stream || !oe_stream) {
@@ -134,7 +131,6 @@ int run_server(const Config& config) {
         return 1;
     }
 
-    // Both connections are closed by now (spec §2.3: disconnect, then report).
     std::print("{}", format_report(engine, *end));
     return end->clean() ? 0 : 1;
 }

@@ -27,7 +27,6 @@ TEST(PriceFormat, SubUnitPadsFractionWithLeadingZeros) {
     EXPECT_EQ(std::format("{}", Price::from_raw(5)), "0.0005");
 }
 
-// The sign must survive when the integer part is zero.
 TEST(PriceFormat, NegativeBelowOne) {
     EXPECT_EQ(std::format("{}", Price::from_raw(-5'000)), "-0.5000");
 }

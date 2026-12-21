@@ -18,7 +18,7 @@ void* counted_aligned_alloc(std::size_t size, std::align_val_t align) noexcept {
     ++t_alloc_count;
     t_alloc_bytes += size;
     const auto a = static_cast<std::size_t>(align);
-    const std::size_t rounded = ((size == 0 ? 1 : size) + a - 1) / a * a;  // aligned_alloc rule
+    const std::size_t rounded = ((size == 0 ? 1 : size) + a - 1) / a * a;
     return std::aligned_alloc(a, rounded);
 }
 
@@ -41,7 +41,6 @@ std::size_t AllocGuard::bytes() const noexcept { return t_alloc_bytes - start_by
 
 }  // namespace slipstream::test
 
-// ---- replaceable global allocation functions ------------------------------------------------
 // NOLINTBEGIN(cppcoreguidelines-no-malloc)
 
 void* operator new(std::size_t size) { return or_throw(counted_alloc(size)); }

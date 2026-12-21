@@ -12,7 +12,7 @@ using std::chrono::milliseconds;
 using std::chrono::microseconds;
 using std::chrono::seconds;
 
-constexpr Clock::time_point kOpen{seconds{1000}};  // any fixed point: the timer never reads the clock
+constexpr Clock::time_point kOpen{seconds{1000}};
 constexpr auto kInterval = seconds{5};
 
 TEST(StalenessTimer, ArmedFromOpen) {
@@ -34,7 +34,6 @@ TEST(StalenessTimer, OeMessagePushesTheDeadlineBack) {
 TEST(StalenessTimer, OneHeartbeatPerIntervalOfSilence) {
     StalenessTimer t{kInterval, kOpen};
     int heartbeats = 0;
-    // Simulate a loop woken every 100 ms by market data for 21 s, with no OE messages.
     for (auto now = kOpen; now <= kOpen + seconds{21}; now += milliseconds{100}) {
         if (t.expired(now)) {
             ++heartbeats;
@@ -53,7 +52,7 @@ TEST(StalenessTimer, HeartbeatDoesNotResetSilence) {
 
 TEST(StalenessTimer, NoBurstAfterAStall) {
     StalenessTimer t{kInterval, kOpen};
-    const auto late = kOpen + seconds{23};  // the loop was stuck for several intervals
+    const auto late = kOpen + seconds{23};
     ASSERT_TRUE(t.expired(late));
     t.on_heartbeat(late);
     EXPECT_FALSE(t.expired(late)) << "rearmed from now, not from the missed deadline";

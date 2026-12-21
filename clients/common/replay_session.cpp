@@ -85,8 +85,6 @@ std::expected<OpenResult, ReplaySessionError> ReplaySession::wait_for_open() {
             return std::unexpected{msg.error()};
         }
         if (!*msg) {
-            // Nothing complete buffered, so blocking here is fine: there is nothing else to do
-            // until OPEN arrives.
             if (auto received = receive(); !received) {
                 return std::unexpected{received.error()};
             }
@@ -95,12 +93,11 @@ std::expected<OpenResult, ReplaySessionError> ReplaySession::wait_for_open() {
 
         const auto* control = std::get_if<codec::SessionControl>(&**msg);
         if (control != nullptr && control->state == codec::SessionState::Open) {
-            return OpenResult::Opened;  // anything after OPEN stays buffered for next_message()
+            return OpenResult::Opened;
         }
         if (control != nullptr && control->state == codec::SessionState::Close) {
-            return OpenResult::Closed;  // the session ended before it started: a normal end
+            return OpenResult::Closed;
         }
-        // A NewOrder or Heartbeat, or HALT before the session has opened.
         return std::unexpected{ReplaySessionError{UnexpectedMessage{type_of(**msg)}}};
     }
 }
@@ -122,7 +119,7 @@ std::expected<std::optional<Inbound>, ReplaySessionError> ReplaySession::next_me
         return std::unexpected{ReplaySessionError{parsed.error()}};
     }
     if (!*parsed) {
-        return std::nullopt;  // need more bytes
+        return std::nullopt;
     }
 
     const codec::Frame& frame = **parsed;

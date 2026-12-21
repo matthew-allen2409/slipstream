@@ -9,11 +9,10 @@ namespace {
 
 using slipstream::core::i128;
 
-// The worst-case single px * qty term must fit with room for 2^32 more terms.
 TEST(Int128, WorstCaseNotionalTermHasHeadroom) {
     constexpr i128 max_qty = std::numeric_limits<std::uint32_t>::max();
     constexpr i128 max_px = std::numeric_limits<std::int64_t>::max();
-    constexpr i128 term = max_qty * max_px;  // < 2^95
+    constexpr i128 term = max_qty * max_px;
     constexpr i128 bound = i128{1} << 95;
     static_assert(term < bound);
     EXPECT_LT(term, bound);

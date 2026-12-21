@@ -92,11 +92,9 @@ public:
     /// @return Nothing on success, or the net::NetError from net::TcpStream::send_all().
     template <RowMessage Msg>
     [[nodiscard]] std::expected<void, ReplaySessionError> send(const Msg& msg) {
-        // Big enough for any frame, so encode() cannot fail with BufferTooSmall.
         std::array<std::byte, codec::header::kSize + codec::kMaxBodySize> buf{};
         const auto len = codec::encode(msg, buf);
         if (!len) {
-            // Unreachable: buf holds the largest possible frame.
             std::unreachable();
         }
 

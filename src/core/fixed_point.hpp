@@ -27,7 +27,6 @@ struct Price {
     friend constexpr auto operator<=>(Price, Price) noexcept = default;
 };
 
-// The codec copies a Price to the wire directly as its int64 raw value.
 static_assert(sizeof(Price) == sizeof(std::int64_t));
 
 /// @brief Order/trade quantity (whole units).

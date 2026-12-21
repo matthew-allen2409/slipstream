@@ -15,7 +15,6 @@ using slipstream::app::ConfigError;
 using slipstream::app::Config;
 using slipstream::app::parse_args;
 
-// Parses "slipstream" followed by @p options.
 std::expected<Config, ConfigError> parse(std::initializer_list<const char*> options) {
     std::vector<char*> argv{const_cast<char*>("slipstream")};
     for (const char* o : options) {
@@ -24,7 +23,6 @@ std::expected<Config, ConfigError> parse(std::initializer_list<const char*> opti
     return parse_args(argv);
 }
 
-// Expects @p options to be rejected as Invalid, with @p fragment somewhere in the message.
 void expect_invalid(std::initializer_list<const char*> options, const std::string& fragment) {
     const auto config = parse(options);
     ASSERT_FALSE(config.has_value()) << "expected '" << fragment << "' to be rejected";
@@ -42,7 +40,6 @@ TEST(ParseArgs, NoOptionsGivesDefaults) {
     EXPECT_EQ(config->oe.port, 14300);
     EXPECT_EQ(config->engine.symbol.view(), "SYNTH1") << "until --symbol is parsed";
     EXPECT_EQ(config->engine.vwap_window_ns, 30'000'000'000U) << "30 s until --vwap-window-ms";
-    // The spec's §2.1 example values, so a bare `slipstream` runs without rejecting everything.
     EXPECT_EQ(config->engine.max_quantity, 500U);
     EXPECT_EQ(config->engine.participation_cap_ppm, 150'000U) << "0.15";
     EXPECT_EQ(config->engine.band_tenth_bps, 255U) << "25.5 bps";
@@ -61,7 +58,7 @@ TEST(ParseArgs, HeartbeatInterval) {
     EXPECT_EQ(longest->heartbeat_interval, std::chrono::hours{1});
 
     expect_invalid({"--heartbeat-ms", "0"}, "--heartbeat-ms");
-    expect_invalid({"--heartbeat-ms", "3600001"}, "--heartbeat-ms");  // keeps poll()'s int
+    expect_invalid({"--heartbeat-ms", "3600001"}, "--heartbeat-ms");
     expect_invalid({"--heartbeat-ms", "1.5"}, "--heartbeat-ms");
     expect_invalid({"--heartbeat-ms", "-1"}, "--heartbeat-ms");
 }

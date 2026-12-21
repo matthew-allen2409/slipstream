@@ -60,8 +60,6 @@ constexpr nanoseconds kStartAt{100s};
     return FakeClock::time_point{} + kStartAt + offset;
 }
 
-// --- Deadlines ---------------------------------------------------------------------------------
-
 TEST(Pacer, RowAtAnchorIsDueAtStart) {
     auto clock = clock_at_start();
     Pacer pacer{clock, kNineThirty};
@@ -77,7 +75,6 @@ TEST(Pacer, DeadlineIsStartPlusOffsetFromAnchor) {
     Pacer pacer{clock, kNineThirty};
     pacer.start();
 
-    // First row of data/QandT.csv: 09:30:00.003.
     EXPECT_EQ(pacer.wait_until_due(kNineThirty + 3ms), 0ns);
     ASSERT_EQ(clock.sleeps.size(), 1U);
     EXPECT_EQ(clock.sleeps[0], at(3ms));
@@ -89,7 +86,6 @@ TEST(Pacer, SpecExampleSynth4RowsAre300msApart) {
     Pacer pacer{clock, kNineThirty};
     pacer.start();
 
-    // The two SYNTH4 rows the spec calls out: 09:30:01.540 and 09:30:01.840.
     (void)pacer.wait_until_due(kNineThirty + 1540ms);
     (void)pacer.wait_until_due(kNineThirty + 1840ms);
 
@@ -100,19 +96,17 @@ TEST(Pacer, SpecExampleSynth4RowsAre300msApart) {
 }
 
 TEST(Pacer, ScheduleIsMeasuredFromStartNotConstruction) {
-    FakeClock clock;  // at the epoch
+    FakeClock clock;
     Pacer pacer{clock, kNineThirty};
 
-    clock.advance(30s);  // e.g. waiting for SessionControl{OPEN}
+    clock.advance(30s);
     pacer.start();
 
-    // Due 3 ms after start(), not 3 ms after construction (which would be 30 s overdue).
     EXPECT_EQ(pacer.wait_until_due(kNineThirty + 3ms), 0ns);
     EXPECT_EQ(clock.sleeps.at(0), FakeClock::time_point{} + 30s + 3ms);
 }
 
 TEST(Pacer, AnchorNeedNotBeNineThirty) {
-    // A file stamped in plain nanoseconds starting at 5,000 ns, anchored to its first row.
     auto clock = clock_at_start();
     Pacer pacer{clock, 5'000ns};
     pacer.start();
@@ -125,8 +119,6 @@ TEST(Pacer, AnchorNeedNotBeNineThirty) {
     EXPECT_EQ(clock.sleeps[1], at(250ms));
 }
 
-// --- Same-millisecond and overdue rows ---------------------------------------------------------
-
 TEST(Pacer, SameTimestampRowsGoOutBackToBack) {
     auto clock = clock_at_start();
     Pacer pacer{clock, kNineThirty};
@@ -136,7 +128,6 @@ TEST(Pacer, SameTimestampRowsGoOutBackToBack) {
         EXPECT_EQ(pacer.wait_until_due(kNineThirty + 160ms), 0ns) << "row " << i;
     }
 
-    // One deadline for all three, and time did not move after the first.
     for (const auto deadline : clock.sleeps) {
         EXPECT_EQ(deadline, at(160ms));
     }
@@ -148,7 +139,7 @@ TEST(Pacer, OverdueRowReturnsImmediatelyWithLateness) {
     Pacer pacer{clock, kNineThirty};
     pacer.start();
 
-    clock.advance(200ms);  // something slow happened; the 150 ms row is now 50 ms overdue
+    clock.advance(200ms);
 
     EXPECT_EQ(pacer.wait_until_due(kNineThirty + 150ms), 50ms);
     EXPECT_EQ(clock.now(), at(200ms)) << "an overdue row must not wait";
@@ -160,9 +151,8 @@ TEST(Pacer, LatenessDoesNotShiftLaterDeadlines) {
     pacer.start();
 
     (void)pacer.wait_until_due(kNineThirty + 100ms);
-    clock.advance(80ms);  // slow send: now at 180 ms
+    clock.advance(80ms);
 
-    // Next row is still due at start + 300 ms, not "180 ms + the 200 ms gap".
     EXPECT_EQ(pacer.wait_until_due(kNineThirty + 300ms), 0ns);
     EXPECT_EQ(clock.now(), at(300ms));
 }
@@ -172,12 +162,9 @@ TEST(Pacer, RowBeforeAnchorIsAlreadyDue) {
     Pacer pacer{clock, kNineThirty};
     pacer.start();
 
-    // 09:29:59.990 with a 09:30 anchor: the deadline is 10 ms before start().
     EXPECT_EQ(pacer.wait_until_due(kNineThirty - 10ms), 10ms);
     EXPECT_EQ(clock.now(), at(0ms)) << "time must not move backwards";
 }
-
-// --- deadline() / lateness() / sleep_until() ---------------------------------------------------
 
 TEST(Pacer, DeadlineOnlyComputes) {
     auto clock = clock_at_start();
@@ -224,8 +211,6 @@ TEST(Pacer, SleepUntilSleepsOnTheClock) {
     EXPECT_EQ(clock.now(), at(5ms));
 }
 
-// --- Speed -------------------------------------------------------------------------------------
-
 TEST(Pacer, SpeedDividesTheOffset) {
     auto clock = clock_at_start();
     Pacer pacer{clock, kNineThirty, 2};
@@ -249,8 +234,6 @@ TEST(Pacer, SpeedDivisionTruncatesToWholeNanoseconds) {
     (void)pacer.wait_until_due(kNineThirty + 1s);
     EXPECT_EQ(clock.sleeps.at(0), at(333'333'333ns));
 }
-
-// --- Real clock --------------------------------------------------------------------------------
 
 // Tolerance for real sleeps: a wakeup may land after its deadline by timer slack (~50-100 us on
 // an idle Linux box) plus scheduling delay. 5 ms leaves room for a loaded CI runner or a

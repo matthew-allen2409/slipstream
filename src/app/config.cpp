@@ -21,7 +21,7 @@ namespace slipstream::app {
 namespace {
 
 constexpr std::uint64_t kNsPerMs = 1'000'000;
-constexpr std::uint32_t kPpmPerUnit = 1'000'000;  // participation cap 1.0 in ppm
+constexpr std::uint32_t kPpmPerUnit = 1'000'000;
 
 std::unexpected<ConfigError> invalid(std::string message) {
     return std::unexpected{
@@ -62,7 +62,6 @@ std::expected<void, ConfigError> apply(Config& config, std::string_view flag,
         }
         engine.max_quantity = *qty;
     } else if (flag == "--participation-cap") {
-        // A fraction to 6 decimal places, stored as parts per million: 0.15 -> 150'000.
         const auto ppm = core::parse_fixed<std::uint32_t, 6>(value);
         if (!ppm || *ppm > kPpmPerUnit) {
             return invalid(std::format(
@@ -80,7 +79,6 @@ std::expected<void, ConfigError> apply(Config& config, std::string_view flag,
         }
         engine.vwap_window_ns = *ms * kNsPerMs;
     } else if (flag == "--band-bps") {
-        // Basis points to one decimal place, stored in tenths: 25.5 -> 255.
         const auto tenths = core::parse_fixed<std::uint32_t, 1>(value);
         if (!tenths) {
             return invalid(std::format(
@@ -95,7 +93,6 @@ std::expected<void, ConfigError> apply(Config& config, std::string_view flag,
         }
         (flag == "--md-host" ? config.md : config.oe).host = std::string{value};
     } else if (flag == "--md-port" || flag == "--oe-port") {
-        // 0 asks the kernel for a free port; slipstream prints the one it got.
         const auto port = parse_uint<std::uint16_t>(value);
         if (!port) {
             return invalid(std::format("{}: expected a port in [0, 65535], got '{}'", flag, value));
@@ -152,7 +149,6 @@ Options take their value as the next argument or after '=' (--symbol=SYNTH2).
 std::expected<Config, ConfigError> parse_args(std::span<char* const> args) {
     const auto options = args.subspan(args.empty() ? 0 : 1);
 
-    // Help wins wherever it appears, even after an invalid option.
     for (const char* arg : options) {
         const std::string_view a{arg};
         if (a == "-h" || a == "--help") {
@@ -161,7 +157,7 @@ std::expected<Config, ConfigError> parse_args(std::span<char* const> args) {
         }
     }
 
-    Config config;  // options not given keep their defaults; a repeated option: the last wins
+    Config config;
     for (std::size_t i = 0; i < options.size(); ++i) {
         std::string_view flag{options[i]};
 

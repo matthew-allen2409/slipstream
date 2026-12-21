@@ -15,7 +15,6 @@ std::expected<void, ConnectionError> Connection::receive() {
 
     auto bytes_read = m_stream.recv_some(space);
     if (!bytes_read) {
-        // A close with part of a frame buffered means the client died mid-message.
         if (bytes_read.error().kind == NetErrorKind::PeerClosed && m_parser.buffered() > 0) {
             return std::unexpected{ConnectionError{ClosedMidFrame{m_parser.buffered()}}};
         }

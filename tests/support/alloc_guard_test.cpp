@@ -68,8 +68,6 @@ TEST(AllocGuard, ReportsZeroForStackOnlyWork) {
     EXPECT_EQ(n, 0u);
 }
 
-// The pattern every hot-path component will follow: allocate at construction, then prove the
-// steady state is allocation-free.
 TEST(AllocGuard, LatencyRecorderDoesNotAllocateAfterConstruction) {
     slipstream::perf::LatencyRecorder rec(1024);
     std::size_t n = 0;

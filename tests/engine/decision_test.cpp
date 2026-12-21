@@ -1,9 +1,3 @@
-// Decision-table tests for Engine::on_message(const Trade&): the M3 gates (m3_tickets.md #9).
-//
-// Written ahead of the implementation from README Assumptions 3, 4 and 18-24, so they are the
-// spec the gates are built against. Every test feeds quotes and trades through the public API
-// only: no sockets, no clock.
-
 #include <gtest/gtest.h>
 
 #include <algorithm>
@@ -40,10 +34,10 @@ using slipstream::engine::Verdict;
 
 constexpr std::uint64_t kSec = 1'000'000'000;
 constexpr std::uint64_t kMs = 1'000'000;
-constexpr std::uint64_t kT0 = 34'200 * kSec;  // 09:30:00, like the real feed
+constexpr std::uint64_t kT0 = 34'200 * kSec;
 constexpr std::uint64_t kWindow = 30 * kSec;
 
-constexpr std::int64_t kFlatPx = 990'000;  // 99.0000
+constexpr std::int64_t kFlatPx = 990'000;
 
 Symbol sym(std::string_view name) {
     return *Symbol::from_string(name);
@@ -141,8 +135,6 @@ TEST_F(Gates, OtherSymbolsAreDiscardedNotRejected) {
     EXPECT_EQ(decision.reason, RejectReason::None);
 }
 
-// --- warm-up (Assumption 18) --------------------------------------------------------------------
-
 TEST(WarmUp, NoQuotesYet) {
     Engine engine{base_config()};
     EXPECT_EQ(engine.on_message(buy(kT0)), rejected(RejectReason::WarmUp));
@@ -150,7 +142,7 @@ TEST(WarmUp, NoQuotesYet) {
 
 TEST(WarmUp, PlentyOfQuotesButLessThanOneWindow) {
     Engine engine{base_config()};
-    feed(engine, kT0, kT0 + 20 * kSec);  // 21 quotes in 20 s
+    feed(engine, kT0, kT0 + 20 * kSec);
     EXPECT_EQ(engine.on_message(buy(kT0 + 20 * kSec)), rejected(RejectReason::WarmUp));
 }
 
@@ -171,11 +163,9 @@ TEST(WarmUp, CountsFromTheFirstQuoteForItsSymbol) {
         << "SYNTH1 has only 20 s of history; SYNTH2's earlier quote doesn't count";
 }
 
-// --- quote floor (Assumption 18) ----------------------------------------------------------------
-
 TEST(QuoteFloor, NineQuotesInTheWindowAfterWarmUp) {
     Engine engine{base_config()};
-    feed(engine, kT0, kT0);                           // warm-up anchor, expired by the trade
+    feed(engine, kT0, kT0);
     feed(engine, kT0 + 25 * kSec, kT0 + 33 * kSec);  // 9 quotes
     EXPECT_EQ(engine.on_message(buy(kT0 + 33 * kSec)), rejected(RejectReason::ThinWindow));
 }
@@ -192,8 +182,8 @@ TEST(QuoteFloor, QuotesWithBothSidesEmptyDoNotCount) {
     feed(engine, kT0, kT0);
     feed(engine, kT0 + 24 * kSec, kT0 + 32 * kSec);  // 9 quotes
     ASSERT_EQ(engine.on_message(two_sided(kT0 + 32 * kSec + 500 * kMs, 0, 0, 0, 0)),
-              Filter::Consumed);  // not in the window (Assumption 15)
-    feed(engine, kT0 + 33 * kSec, kT0 + 33 * kSec);  // 10th real quote, restores the ask
+              Filter::Consumed);
+    feed(engine, kT0 + 33 * kSec, kT0 + 33 * kSec);
     EXPECT_EQ(engine.on_message(buy(kT0 + 33 * kSec)), kAccepted) << "10 real quotes";
 
     Engine thin{base_config()};
@@ -219,8 +209,6 @@ TEST_F(Gates, LongSilenceLeavesNoVwapToTradeOn) {
         << "every quote is stale by now: never act on the last VWAP seen";
 }
 
-// --- "now" at decision time (Assumption 19) -----------------------------------------------------
-
 TEST_F(Gates, TradeStampedBeforeTheLatestQuoteIsJudgedOnCurrentState) {
     EXPECT_EQ(engine.on_message(buy(kTrade - 500 * kMs)), kAccepted)
         << "MD and OE are separate streams; time doesn't move backwards";
@@ -231,8 +219,6 @@ TEST_F(Gates, OtherSymbolsTradesDoNotMoveTime) {
     EXPECT_EQ(engine.on_message(buy(kTrade)), kAccepted)
         << "a SYNTH2 trade an hour ahead must not empty SYNTH1's window";
 }
-
-// --- HALT (Assumption 24) -----------------------------------------------------------------------
 
 TEST(Halt, EngineStartsOpen) {
     const Engine engine{base_config()};
@@ -262,8 +248,6 @@ TEST_F(Gates, HaltedTradesDoNotCountTowardParticipation) {
     EXPECT_EQ(engine.on_message(buy(kTrade, 450)), kAccepted) << "the full 15% is still free";
 }
 
-// --- book (Assumption 20) ---------------------------------------------------------
-
 TEST_F(Gates, SellWithNoBidIsRejected) {
     EXPECT_EQ(engine.on_message(sell(kTrade)), rejected(RejectReason::NoBook))
         << "the flat market only has asks";
@@ -280,11 +264,9 @@ TEST_F(Gates, BuyAfterBothSidesCancelledIsRejected) {
         << "the window still has 30 quotes; the book is empty";
 }
 
-// --- max quantity (Assumption 21) ---------------------------------------------------------------
-
 TEST(MaxQuantity, AtTheCeilingIsAcceptedAboveIsRejected) {
     EngineConfig config = base_config();
-    config.participation_cap_ppm = 1'000'000;  // keep participation out of the way
+    config.participation_cap_ppm = 1'000'000;
     Engine engine{config};
     feed(engine, kT0, kTrade);
     EXPECT_EQ(engine.on_message(buy(kTrade, 501)), rejected(RejectReason::MaxQuantity))
@@ -292,8 +274,6 @@ TEST(MaxQuantity, AtTheCeilingIsAcceptedAboveIsRejected) {
     EXPECT_EQ(engine.on_message(buy(kTrade, 500)), kAccepted);
 }
 
-// --- band (Assumption 20) -----------------------------------------------------------------------
-//
 // Exact edges need an exact VWAP. Band = 1% (1,000 tenths of a bp). The window at the trade holds
 // 99 background quotes whose per-quote VWAP is the same, plus one one-sided probe quote that sets
 // the L1 side being tested. Choosing the numbers so the mean lands on 99.0000 exactly:
@@ -405,19 +385,16 @@ TEST(Band, SellMustAcceptAtMostTheBid) {
 
 TEST(Band, ZeroAskPriceIsValid) {
     Engine engine{band_config()};
-    buy_band_market(engine, 0);  // a zero price is a price (Assumption 15)
+    buy_band_market(engine, 0);
     EXPECT_EQ(engine.on_message(buy(kBandTrade, 10, 0)), kAccepted);
 }
 
 TEST(Band, ZeroBandStillNeedsTheQuoteOnTheRightSideOfVwap) {
     Engine engine{base_config()};
     feed(engine, kT0, kTrade);
-    // One quote with a richer ask lifts the ask above the window's mean.
     ASSERT_EQ(engine.on_message(ask_only(kTrade, kFlatPx + 100)), Filter::Consumed);
     EXPECT_EQ(engine.on_message(buy(kTrade, 10, kFlatPx + 100)), rejected(RejectReason::Band));
 }
-
-// --- participation (Assumption 3) ---------------------------------------------------------------
 
 TEST_F(Gates, ExactlyOnTheCapIsAccepted) {
     EXPECT_EQ(engine.on_message(buy(kTrade, 450)), kAccepted) << "450 = 15% of 3,000";
@@ -471,8 +448,6 @@ TEST(Participation, BothSidesCountTowardMarketVolume) {
     EXPECT_EQ(engine.on_message(buy(kTrade, 1)), rejected(RejectReason::Participation));
 }
 
-// --- gate order (Assumption 23) -----------------------------------------------------------------
-
 TEST(GateOrder, WarmUpComesFirst) {
     Engine engine{base_config()};
     engine.halt();
@@ -502,12 +477,6 @@ TEST(GateOrder, QuoteFloorBeforeNoBook) {
 TEST_F(Gates, BandBeforeParticipation) {
     EXPECT_EQ(engine.on_message(buy(kTrade, 451, kFlatPx - 1)), rejected(RejectReason::Band));
 }
-
-// --- randomised: engine vs. a brute-force reference ----------------------------------------------
-//
-// The reference keeps every quote and execution and recomputes everything per trade by scanning
-// history, straight from the README assumptions. It shares no code with the engine except the
-// message types.
 
 class Reference {
 public:
@@ -616,13 +585,13 @@ private:
     bool m_halted = false;
 };
 
-constexpr std::size_t kOutcomes = 8;  // RejectReason values; None counts acceptances
+constexpr std::size_t kOutcomes = 8;
 using Outcomes = std::array<int, kOutcomes>;
 
 EngineConfig random_config() {
     EngineConfig config = base_config();
     config.vwap_window_ns = 10 * kSec;
-    config.band_tenth_bps = 50;  // 5 bps
+    config.band_tenth_bps = 50;
     config.participation_cap_ppm = 200'000;
     return config;
 }
@@ -647,7 +616,7 @@ void random_feed(std::uint64_t seed, Engine* engine, Outcomes& outcomes) {
     for (int i = 0; i < 20'000; ++i) {
         ts += static_cast<std::uint64_t>(between(0, 600)) * kMs;
         if (chance(0.002)) {
-            ts += 8 * kSec;  // a quiet spell: exercises the quote floor
+            ts += 8 * kSec;
         }
         if (chance(0.003)) {
             halted = !halted;
@@ -661,7 +630,7 @@ void random_feed(std::uint64_t seed, Engine* engine, Outcomes& outcomes) {
             }
         }
 
-        if (chance(0.05)) {  // another symbol, stamped far ahead: must not move time
+        if (chance(0.05)) {
             if (engine != nullptr) {
                 const std::uint64_t far = ts + 3'600 * kSec;
                 ASSERT_EQ(engine->on_message(two_sided(far, 1, 1, 2, 1, "SYNTH2")),
@@ -695,7 +664,6 @@ void random_feed(std::uint64_t seed, Engine* engine, Outcomes& outcomes) {
 
         const Aggressor aggressor = chance(0.5) ? Aggressor::Buy : Aggressor::Sell;
         const std::int64_t near = aggressor == Aggressor::Sell ? bid : ask;
-        // Up to 50 ms before the latest quote now and then: MD and OE are separate streams.
         const std::uint64_t trade_ts =
             chance(0.1) ? ts - static_cast<std::uint64_t>(between(0, 50)) * kMs : ts;
         const Trade t = trade(trade_ts, aggressor, static_cast<Qty>(between(1, 600)),
@@ -717,8 +685,6 @@ void random_feed(std::uint64_t seed, Engine* engine, Outcomes& outcomes) {
 constexpr std::uint64_t kSeeds[] = {1, 2, 3, 4, 5};
 
 TEST(DecisionReference, GeneratorReachesEveryOutcome) {
-    // Checks the test, not the engine: if the random feeds never hit a gate, the comparison
-    // below proves less than it looks.
     Outcomes outcomes{};
     for (const std::uint64_t seed : kSeeds) {
         random_feed(seed, nullptr, outcomes);

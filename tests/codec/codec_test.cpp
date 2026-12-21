@@ -14,36 +14,6 @@
 #include "codec/wire.hpp"
 #include "support/alloc_guard.hpp"
 
-// Expected API (src/codec/codec.hpp, namespace slipstream::codec):
-//
-//   Encode writes header + body into `out` and returns the number of bytes written.
-//   If `out` is too small it returns EncodeError::BufferTooSmall and writes nothing.
-//
-//     std::expected<std::size_t, EncodeError> encode(const Quote&,          std::span<std::byte>
-//     out) noexcept; std::expected<std::size_t, EncodeError> encode(const Trade&,
-//     std::span<std::byte> out) noexcept; std::expected<std::size_t, EncodeError> encode(const
-//     Heartbeat&,      std::span<std::byte> out) noexcept; std::expected<std::size_t, EncodeError>
-//     encode(const SessionControl&, std::span<std::byte> out) noexcept; std::expected<std::size_t,
-//     EncodeError> encode(const NewOrder&,       std::span<std::byte> out) noexcept;
-//     std::expected<std::size_t, EncodeError> encode(const ExecReport&,     std::span<std::byte>
-//     out) noexcept;
-//
-//   Decode takes the BODY only (the header has already been read by whoever framed the message).
-//   A body of the wrong length returns DecodeError::BadBodyLen; an out-of-range enum field
-//   returns DecodeError::BadField.
-//
-//     std::expected<Quote,          DecodeError> decode_quote(std::span<const std::byte> body)
-//     noexcept; std::expected<Trade,          DecodeError> decode_trade(std::span<const std::byte>
-//     body) noexcept; std::expected<Heartbeat,      DecodeError> decode_heartbeat(std::span<const
-//     std::byte> body) noexcept; std::expected<SessionControl, DecodeError>
-//     decode_session_control(std::span<const std::byte> body) noexcept; std::expected<NewOrder,
-//     DecodeError> decode_new_order(std::span<const std::byte> body) noexcept;
-//     std::expected<ExecReport,     DecodeError> decode_exec_report(std::span<const std::byte>
-//     body) noexcept;
-//
-// The round-trip tests compare whole messages with ==, so each struct in messages.hpp needs
-//     friend bool operator==(const Quote&, const Quote&) = default;   // etc.
-//
 // The expected byte arrays below were generated independently with Python's struct module
 // ("<" = little-endian, no padding), not by hand.
 
@@ -52,7 +22,7 @@ namespace {
 using namespace slipstream::codec;
 using slipstream::core::Price;
 
-constexpr std::size_t kBufSize = 64;  // larger than any frame
+constexpr std::size_t kBufSize = 64;
 
 Symbol sym(std::string_view name) {
     return Symbol::from_string(name).value();
@@ -76,7 +46,6 @@ std::vector<std::byte> to_bytes(std::span<const unsigned> ints) {
     return out;
 }
 
-// Encodes `msg` and checks the output is exactly `expected`, byte for byte.
 template <class Msg>
 void expect_encodes_to(const Msg& msg, std::span<const unsigned> expected) {
     std::array<std::byte, kBufSize> buf{};
@@ -86,8 +55,6 @@ void expect_encodes_to(const Msg& msg, std::span<const unsigned> expected) {
     EXPECT_EQ(as_ints(std::span<const std::byte>(buf).first(*written)),
               std::vector<unsigned>(expected.begin(), expected.end()));
 }
-
-// ---- reference messages (the same values the Python generator used) ---------------------------
 
 Quote ref_quote() {
     return {.symbol = sym("SYNTH1"),
@@ -184,8 +151,6 @@ constexpr auto kExecReportBytes = std::to_array<unsigned>({
     0x00});                                                                   // reason_code 0
 // clang-format on
 
-// ---- encode: exact bytes ----------------------------------------------------------------------
-
 TEST(Encode, QuoteBytes) {
     expect_encodes_to(ref_quote(), kQuoteBytes);
 }
@@ -205,9 +170,6 @@ TEST(Encode, ExecReportBytes) {
     expect_encodes_to(ref_exec_report(), kExecReportBytes);
 }
 
-// ---- encode: buffer too small -----------------------------------------------------------------
-
-// One byte short must fail, and must not leave a half-written frame behind.
 template <class Msg>
 void expect_rejects_short_buffer(const Msg& msg, std::size_t frame_size) {
     std::vector<std::byte> buf(frame_size - 1, std::byte{0xAA});
@@ -232,7 +194,6 @@ TEST(Encode, EmptyBuffer) {
     EXPECT_EQ(written.error(), EncodeError::BufferTooSmall);
 }
 
-// Writing into the start of a larger buffer is fine; bytes after the frame stay untouched.
 TEST(Encode, LeavesTrailingBytesAlone) {
     std::array<std::byte, kBufSize> buf{};
     buf.fill(std::byte{0xAA});
@@ -243,9 +204,6 @@ TEST(Encode, LeavesTrailingBytesAlone) {
     }
 }
 
-// ---- decode: from known bytes -----------------------------------------------------------------
-
-// Strips the 4-byte header, since decoders take the body only.
 std::vector<std::byte> body_of(std::span<const unsigned> frame) {
     return to_bytes(frame.subspan(header::kSize));
 }
@@ -292,8 +250,6 @@ TEST(Decode, ExecReportFromBytes) {
     EXPECT_EQ(*msg, ref_exec_report());
 }
 
-// ---- decode: wrong body length ----------------------------------------------------------------
-
 TEST(Decode, ShortBodyIsBadBodyLen) {
     auto body = body_of(kQuoteBytes);
     body.pop_back();
@@ -316,9 +272,6 @@ TEST(Decode, EmptyBodyIsBadBodyLen) {
     EXPECT_EQ(msg.error(), DecodeError::BadBodyLen);
 }
 
-// ---- decode: invalid field values -------------------------------------------------------------
-
-// Takes a known-good body, overwrites one byte, and returns it.
 std::vector<std::byte> corrupt(std::span<const unsigned> frame, std::size_t body_offset,
                                unsigned value) {
     auto body = body_of(frame);
@@ -333,7 +286,6 @@ TEST(Decode, TradeRejectsUnknownAggressor) {
 }
 
 TEST(Decode, TradeRejectsQuestionMarkAggressor) {
-    // Every trade has a side; there is no "unknown" on the wire (README Assumption 8).
     const auto msg = decode_trade(corrupt(kTradeBytes, trade::aggressor, '?'));
     ASSERT_FALSE(msg.has_value());
     EXPECT_EQ(msg.error(), DecodeError::BadField);
@@ -373,8 +325,6 @@ TEST(Decode, ExecReportRejectsStatusAboveReject) {
     EXPECT_EQ(msg.error(), DecodeError::BadField);
 }
 
-// ---- round trip: decode(encode(x)) == x, including edge values -------------------------------
-
 template <class Msg, class DecodeFn>
 void expect_round_trip(const Msg& msg, DecodeFn decode) {
     std::array<std::byte, kBufSize> buf{};
@@ -389,8 +339,7 @@ void expect_round_trip(const Msg& msg, DecodeFn decode) {
 
 TEST(RoundTrip, QuoteEdgeValues) {
     expect_round_trip(ref_quote(), decode_quote);
-    expect_round_trip(Quote{}, decode_quote);  // all zeros, empty symbol bytes
-    // Full 12-character symbol: no NUL terminator on the wire.
+    expect_round_trip(Quote{}, decode_quote);
     expect_round_trip(Quote{.symbol = sym("ABCDEFGHIJKL"),
                             .ts_ns = std::numeric_limits<std::uint64_t>::max(),
                             .bid_qty = std::numeric_limits<std::uint32_t>::max(),
@@ -462,10 +411,6 @@ TEST(RoundTrip, ExecReportEdgeValues) {
                       decode_exec_report);
 }
 
-// ---- exact-size buffers ------------------------------------------------------------------------
-
-// A heap buffer of exactly the frame size: any write past the end is caught by AddressSanitizer
-// (asan-ubsan preset). The 64-byte stack buffers used elsewhere would hide such a bug.
 template <class Msg, class DecodeFn>
 void expect_exact_fit(const Msg& msg, std::size_t frame_size, DecodeFn decode_fn) {
     std::vector<std::byte> buf(frame_size);
@@ -486,9 +431,6 @@ TEST(Encode, ExactSizeBufferFits) {
     expect_exact_fit(ref_exec_report(), kExecReportBytes.size(), decode_exec_report);
 }
 
-// ---- symbol validation --------------------------------------------------------------------------
-
-// "AB\0CD": would display as "AB" but compare unequal to Symbol "AB", so it is rejected.
 TEST(Decode, RejectsNonCanonicalSymbolPadding) {
     // "SYNTH1" occupies symbol bytes 0..5 and bytes 6..11 are NUL padding. Byte 7 becomes 'X',
     // giving "SYNTH1\0X\0\0\0\0".
@@ -507,8 +449,6 @@ TEST(Decode, RejectsNonCanonicalSymbolPadding) {
     EXPECT_EQ(o.error(), DecodeError::BadField);
 }
 
-// ---- decode<M> ----------------------------------------------------------------------------------
-
 TEST(Decode, GenericDecodeMatchesNamedDecoders) {
     EXPECT_EQ(decode<Quote>(body_of(kQuoteBytes)), decode_quote(body_of(kQuoteBytes)));
     EXPECT_EQ(decode<Trade>(body_of(kTradeBytes)), decode_trade(body_of(kTradeBytes)));
@@ -521,9 +461,6 @@ TEST(Decode, GenericDecodeMatchesNamedDecoders) {
               decode_exec_report(body_of(kExecReportBytes)));
 }
 
-// ---- no heap allocation -------------------------------------------------------------------------
-
-// Encodes then decodes `msg`; returns true if both succeeded. Used inside an AllocGuard scope.
 template <class Msg>
 bool encode_decode(const Msg& msg, std::span<std::byte> buf) {
     const auto written = encode(msg, buf);
@@ -535,7 +472,6 @@ bool encode_decode(const Msg& msg, std::span<std::byte> buf) {
     return decode<Msg>(body).has_value();
 }
 
-// Encode and decode run on every message, so they must never touch the heap.
 TEST(Codec, EncodeAndDecodeDoNotAllocate) {
     std::array<std::byte, kBufSize> buf{};
     const auto quote = ref_quote();

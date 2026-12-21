@@ -24,10 +24,7 @@ constexpr Notional notional(i128 raw) {
     return Notional{raw};
 }
 
-// --- multiply ----------------------------------------------------------------------------------
-
 TEST(Notional, PriceTimesQty) {
-    // 101.2500 × 200 = 20,250.0000
     EXPECT_EQ(px(1'012'500) * Qty{200}, notional(202'500'000));
     EXPECT_EQ(Qty{200} * px(1'012'500), notional(202'500'000)) << "either operand order";
 }
@@ -39,7 +36,6 @@ TEST(Notional, NegativeAndZeroPrices) {
 }
 
 TEST(Notional, LargestProductDoesNotOverflow) {
-    // Would overflow int64 by a factor of ~4e9; the widening must happen before the multiply.
     constexpr Qty kMaxQty = std::numeric_limits<Qty>::max();
     constexpr Price kMaxPx = px(std::numeric_limits<std::int64_t>::max());
     constexpr Notional n = kMaxPx * kMaxQty;
@@ -50,8 +46,6 @@ TEST(Notional, LargestProductDoesNotOverflow) {
     constexpr Price kMinPx = px(std::numeric_limits<std::int64_t>::min());
     EXPECT_EQ(divide(kMinPx * kMaxQty, kMaxQty), kMinPx);
 }
-
-// --- add / subtract ----------------------------------------------------------------------------
 
 TEST(Notional, SumsAndDifferences) {
     Notional sum = Notional::from_price(px(206'000));
@@ -70,8 +64,6 @@ TEST(Notional, Ordering) {
     EXPECT_GT(notional(i128{std::numeric_limits<std::int64_t>::max()} * 4),
               notional(std::numeric_limits<std::int64_t>::max()));
 }
-
-// --- divide: rounding --------------------------------------------------------------------------
 
 TEST(NotionalDivide, ExactDivisionIsExact) {
     EXPECT_EQ(divide(notional(202'500'000), 200), px(1'012'500));
@@ -115,8 +107,6 @@ TEST(NotionalDivideDeathTest, ResultTooBigForAPriceAsserts) {
                  "does not fit a Price");
 }
 #endif
-
-// --- the spec's worked example -----------------------------------------------------------------
 
 TEST(NotionalDivide, SpecWorkedExample) {
     // Quote 1: buy 200 @ 20, sell 300 @ 21.  Quote 2: buy 250 @ 22, sell 400 @ 25.

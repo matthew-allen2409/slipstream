@@ -23,7 +23,6 @@ TEST(ToTimespec, SubSecondHasZeroSeconds) {
 }
 
 TEST(ToTimespec, ExactSecondHasZeroNanoseconds) {
-    // tv_nsec must stay below 1e9, or ppoll() fails with EINVAL.
     const auto ts = to_timespec(1s);
     EXPECT_EQ(ts.tv_sec, 1);
     EXPECT_EQ(ts.tv_nsec, 0);
@@ -36,7 +35,6 @@ TEST(ToTimespec, ZeroIsZero) {
 }
 
 TEST(ToTimespec, NegativeClampsToZero) {
-    // An overdue deadline: poll without waiting, rather than pass ppoll() a negative timeout.
     for (const nanoseconds timeout : {nanoseconds{-1ns}, nanoseconds{-999ms}, nanoseconds{-3s}}) {
         const auto ts = to_timespec(timeout);
         EXPECT_EQ(ts.tv_sec, 0) << timeout.count();

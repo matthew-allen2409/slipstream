@@ -56,7 +56,6 @@ TEST(L1Book, QuoteSetsBothSides) {
 TEST(L1Book, EachQuoteReplacesBothSides) {
     L1Book book;
     book.update(quote(100, 1'012'300, 150, 1'012'500));
-    // A worse bid and a better ask: still replaced, a quote is the new top of book, not a merge.
     book.update(quote(7, 1'000'000, 9, 1'010'000));
 
     EXPECT_EQ(book.bid(), (Level{.px = px(1'000'000), .qty = 7}));
@@ -66,7 +65,7 @@ TEST(L1Book, EachQuoteReplacesBothSides) {
 TEST(L1Book, ZeroBidQtyEmptiesBidOnly) {
     L1Book book;
     book.update(quote(100, 1'012'300, 150, 1'012'500));
-    book.update(quote(0, 1'012'400, 150, 1'012'600));  // bid price ignored
+    book.update(quote(0, 1'012'400, 150, 1'012'600));
 
     EXPECT_EQ(book.bid(), std::nullopt);
     EXPECT_EQ(book.ask(), (Level{.px = px(1'012'600), .qty = 150}));
@@ -76,7 +75,7 @@ TEST(L1Book, ZeroBidQtyEmptiesBidOnly) {
 TEST(L1Book, ZeroAskQtyEmptiesAskOnly) {
     L1Book book;
     book.update(quote(100, 1'012'300, 150, 1'012'500));
-    book.update(quote(80, 1'012'200, 0, 1'012'600));  // ask price ignored
+    book.update(quote(80, 1'012'200, 0, 1'012'600));
 
     EXPECT_EQ(book.bid(), (Level{.px = px(1'012'200), .qty = 80}));
     EXPECT_EQ(book.ask(), std::nullopt);

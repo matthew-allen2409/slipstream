@@ -37,7 +37,6 @@ public:
     /// share a file.
     explicit TempCsv(std::string_view contents) {
         const auto* info = ::testing::UnitTest::GetInstance()->current_test_info();
-        // Parameterised test names contain '/' and quotes, so keep only filename-safe chars.
         std::string name = std::string{info->test_suite_name()} + "." + info->name();
         for (char& c : name) {
             const bool safe = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||

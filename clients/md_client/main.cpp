@@ -1,4 +1,3 @@
-// Market data client: replays Quote rows on the file's schedule.
 #include "md_client.hpp"
 #include "replay_client.hpp"
 
