@@ -56,7 +56,6 @@ struct OeClient {
             return 0;
         }
 
-        // Print everything the server sends; CLOSE ends the session.
         ServerListener listener{*session, ctx.name, [](const Inbound& inbound) {
                                     std::visit([](const auto& msg) { std::println("{}", msg); },
                                                inbound);
@@ -70,8 +69,6 @@ struct OeClient {
 
         ctx.pacer.start();
 
-        // Between trades, wait in ppoll() on the socket rather than sleeping, so replies are
-        // printed as they arrive. A false return stops the replay before that trade is sent.
         const auto result = replay_rows<codec::Trade>(
             ctx.reader, ctx.pacer, ctx.first_row,
             [&](const codec::Trade& trade) {
@@ -83,8 +80,6 @@ struct OeClient {
             },
             [&](std::chrono::steady_clock::time_point due) { return listener.wait_until(due); });
 
-        // Out of trades (end of file, or a bad CSV row) with the connection still up: tell the
-        // server no more trades are coming, then collect its replies until it closes.
         if (!listener.done()) {
             if (auto shut = session->shutdown_write(); !shut) {
                 listener.fail("shutdown failed", describe(shut.error()));
@@ -92,7 +87,7 @@ struct OeClient {
             listener.drain();
         }
 
-        const int replay_status = report_replay(ctx.name, result);  // stats, and any CSV error
+        const int replay_status = report_replay(ctx.name, result);
         return listener.failed() ? 1 : replay_status;
     }
 };

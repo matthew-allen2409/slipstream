@@ -14,7 +14,6 @@ TEST(Symbol, ShortNameIsNulPadded) {
     EXPECT_EQ(s->bytes()[11], '\0');
 }
 
-// The spec's trap: a full 12-byte symbol has no terminator.
 TEST(Symbol, FullTwelveByteNameHasNoTerminator) {
     const auto s = Symbol::from_string("ABCDEFGHIJKL");
     ASSERT_TRUE(s.has_value());
@@ -39,7 +38,7 @@ TEST(Symbol, RejectsEmbeddedNulInName) {
 }
 
 TEST(Symbol, FromBytesAcceptsCanonicalPadding) {
-    Symbol::Storage bytes{'S', 'Y', 'N', 'T', 'H', '1'};  // rest zero-filled
+    Symbol::Storage bytes{'S', 'Y', 'N', 'T', 'H', '1'};
     const auto s = Symbol::from_bytes(bytes);
     ASSERT_TRUE(s.has_value());
     EXPECT_EQ(s, Symbol::from_string("SYNTH1"));
@@ -51,7 +50,6 @@ TEST(Symbol, FromBytesAcceptsAllPaddingAndFullName) {
     EXPECT_TRUE(Symbol::from_bytes(full).has_value());
 }
 
-// "AB\0CD": displays as "AB" but would compare unequal to Symbol "AB".
 TEST(Symbol, FromBytesRejectsDataAfterPadding) {
     const Symbol::Storage bytes{'A', 'B', '\0', 'C', 'D'};
     EXPECT_FALSE(Symbol::from_bytes(bytes).has_value());

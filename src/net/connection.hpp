@@ -119,7 +119,6 @@ template <WireMessage Msg>
 std::expected<void, ConnectionError> Connection::send(const Msg& msg) {
     std::array<std::byte, codec::header::kSize + codec::kMaxBodySize> buf{};
     const auto len = codec::encode(msg, buf);
-    // encode() only fails with BufferTooSmall, and buf holds the largest frame there is.
     assert(len.has_value() && "buffer sized for the largest frame");
 
     auto sent = m_stream.send_all(std::span<const std::byte>(buf).first(*len));

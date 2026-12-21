@@ -73,8 +73,6 @@ TEST_F(EngineFilter, DiscardsQuotesForOtherSymbols) {
 }
 
 TEST_F(EngineFilter, TradesForItsSymbolAreDecided) {
-    // Gate behaviour is covered in decision_test.cpp; here only that a --symbol trade is
-    // answered (rejected: no quotes yet) and counted.
     const Decision decision = engine.on_message(trade("SYNTH1"));
     EXPECT_EQ(decision, (Decision{.verdict = Verdict::Rejected, .reason = RejectReason::WarmUp}));
     EXPECT_EQ(engine.stats(), (EngineStats{.trades_consumed = 1}));
@@ -86,14 +84,12 @@ TEST_F(EngineFilter, DiscardsTradesForOtherSymbols) {
 }
 
 TEST_F(EngineFilter, SymbolMustMatchExactly) {
-    // Prefixes and case differences are other symbols, not near-misses to accept.
     EXPECT_EQ(engine.on_message(quote("SYNTH")), Filter::Discarded);
     EXPECT_EQ(engine.on_message(quote("SYNTH11")), Filter::Discarded);
     EXPECT_EQ(engine.on_message(quote("synth1")), Filter::Discarded);
 }
 
 TEST_F(EngineFilter, MixedSequenceOnlyCountsItsSymbol) {
-    // The shape of data/QandT.csv: five symbols interleaved, quotes and trades mixed.
     const char* const symbols[] = {"SYNTH1", "SYNTH2", "SYNTH3", "SYNTH1",
                                    "SYNTH4", "SYNTH5", "SYNTH1", "SYNTH2"};
     std::uint64_t ts = 0;
@@ -121,7 +117,7 @@ TEST_F(EngineFilter, QuoteForItsSymbolUpdatesTheBook) {
 TEST_F(EngineFilter, QuoteForAnotherSymbolLeavesTheBookAlone) {
     (void)engine.on_message(quote("SYNTH1"));
     Quote other = quote("SYNTH2");
-    other.bid_qty = 0;  // would empty the bid if it got through
+    other.bid_qty = 0;
     other.ask_px = Price::from_raw(9'999'900);
     (void)engine.on_message(other);
 
@@ -133,8 +129,6 @@ TEST_F(EngineFilter, TradesLeaveTheBookAlone) {
     (void)engine.on_message(trade("SYNTH1"));
     EXPECT_TRUE(engine.book().empty());
 }
-
-// --- rolling VWAP ------------------------------------------------------------------------------
 
 class EngineVwap : public ::testing::Test {
 protected:
@@ -166,8 +160,6 @@ TEST_F(EngineVwap, QuoteForAnotherSymbolLeavesTheVwapAlone) {
 }
 
 TEST_F(EngineVwap, OtherSymbolsDoNotMoveTime) {
-    // A SYNTH2 quote far in the future must not evict SYNTH1's window: feed time is the time
-    // of the latest --symbol quote (Assumption 14).
     ASSERT_EQ(engine.on_message(quote("SYNTH1", 1 * kSec)), Filter::Consumed);
     ASSERT_EQ(engine.on_message(quote("SYNTH2", 3'600 * kSec)), Filter::Discarded);
     ASSERT_EQ(engine.on_message(quote("SYNTH1", 2 * kSec)), Filter::Consumed);
@@ -197,7 +189,6 @@ TEST_F(EngineVwap, TradesDoNotEnterTheVwap) {
 }
 
 TEST_F(EngineVwap, WindowOverflowIsReported) {
-    // Fill the window with quotes that are all in it (same timestamp), then one more.
     for (std::size_t i = 0; i < kVwapWindowCapacity; ++i) {
         ASSERT_EQ(engine.on_message(quote("SYNTH1", 1 * kSec)), Filter::Consumed) << i;
     }

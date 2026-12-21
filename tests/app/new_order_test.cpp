@@ -73,7 +73,7 @@ TEST(MakeNewOrder, CarriesExtremeValuesUnchanged) {
     Trade t = trade(Aggressor::Sell);
     t.id = std::numeric_limits<std::int64_t>::min();
     t.qty = std::numeric_limits<std::uint32_t>::max();
-    t.px = Price::from_raw(0);  // a zero price is valid (Assumption 15)
+    t.px = Price::from_raw(0);
     const NewOrder order = make_new_order(t, Decision{.verdict = Verdict::Accepted},
                                           std::numeric_limits<std::uint64_t>::max(), 0);
     EXPECT_EQ(order.trade_id, t.id);

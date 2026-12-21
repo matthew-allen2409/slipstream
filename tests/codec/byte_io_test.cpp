@@ -9,20 +9,11 @@
 #include <span>
 #include <vector>
 
-// Expected API (src/codec/byte_io.hpp, namespace slipstream::codec):
-//
-//   template <class T> void store_le(std::span<std::byte> buf, std::size_t offset, T value)
-//   noexcept; template <class T> T    load_le(std::span<const std::byte> buf, std::size_t offset)
-//   noexcept;
-//
-// T is a fixed-width integer or char. The caller guarantees offset + sizeof(T) <= buf.size().
-
 namespace {
 
 using slipstream::codec::load_le;
 using slipstream::codec::store_le;
 
-// Copies bytes into plain integers so a failing EXPECT_EQ prints readable values.
 std::vector<unsigned> as_ints(std::span<const std::byte> bytes) {
     std::vector<unsigned> out;
     out.reserve(bytes.size());
@@ -36,8 +27,6 @@ template <class... Ts>
 constexpr std::array<std::byte, sizeof...(Ts)> make_bytes(Ts... values) {
     return {static_cast<std::byte>(values)...};
 }
-
-// ---- store_le: byte order ---------------------------------------------------------------------
 
 TEST(StoreLe, U8IsASingleByte) {
     std::array<std::byte, 1> buf{};
@@ -70,15 +59,12 @@ TEST(StoreLe, U64LowByteFirst) {
               (std::vector<unsigned>{0x08, 0x07, 0x06, 0x05, 0x04, 0x03, 0x02, 0x01}));
 }
 
-// Negative numbers are two's complement: -2 is 0xFFFF'FFFF'FFFF'FFFE.
 TEST(StoreLe, NegativeI64) {
     std::array<std::byte, 8> buf{};
     store_le<std::int64_t>(buf, 0, -2);
     EXPECT_EQ(as_ints(buf),
               (std::vector<unsigned>{0xFE, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF}));
 }
-
-// ---- store_le: offsets ------------------------------------------------------------------------
 
 TEST(StoreLe, WritesOnlyAtOffset) {
     std::array<std::byte, 8> buf{};
@@ -88,15 +74,12 @@ TEST(StoreLe, WritesOnlyAtOffset) {
               (std::vector<unsigned>{0xAA, 0xAA, 0xAA, 0x02, 0x01, 0xAA, 0xAA, 0xAA}));
 }
 
-// Wire fields sit at odd offsets (e.g. Trade id at 33). This must work regardless of alignment.
 TEST(StoreLe, UnalignedOffset) {
     std::array<std::byte, 9> buf{};
     store_le<std::uint64_t>(buf, 1, 0x0102030405060708);
     EXPECT_EQ(as_ints(buf),
               (std::vector<unsigned>{0x00, 0x08, 0x07, 0x06, 0x05, 0x04, 0x03, 0x02, 0x01}));
 }
-
-// ---- load_le ----------------------------------------------------------------------------------
 
 TEST(LoadLe, U16FromKnownBytes) {
     constexpr auto buf = make_bytes(0x02, 0x01);
@@ -127,8 +110,6 @@ TEST(LoadLe, ReadsAtUnalignedOffset) {
     constexpr auto buf = make_bytes(0xAA, 0x04, 0x03, 0x02, 0x01, 0xAA);
     EXPECT_EQ(load_le<std::uint32_t>(buf, 1), 0x01020304u);
 }
-
-// ---- round trip -------------------------------------------------------------------------------
 
 template <class T>
 void expect_round_trip(T value) {

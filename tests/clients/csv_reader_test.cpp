@@ -21,10 +21,6 @@ using slipstream::replay::CsvReader;
 using slipstream::replay::CsvRecord;
 using slipstream::test::TempCsv;
 
-// ---------------------------------------------------------------------------------------------
-// Helpers
-// ---------------------------------------------------------------------------------------------
-
 /// @brief A record with its fields copied out, so it stays valid after the next call to next().
 struct OwnedRecord {
     std::size_t line;                 ///< Copied from CsvRecord::line.
@@ -75,10 +71,6 @@ ReadAllResult read_all(CsvReader<N>& reader, std::size_t limit = 100'000) {
     return out;
 }
 
-// ---------------------------------------------------------------------------------------------
-// open()
-// ---------------------------------------------------------------------------------------------
-
 TEST(CsvReaderOpen, MissingFileIsFileOpenErrorAtLineZero) {
     auto reader = CsvReader<3>::open("/nonexistent/slipstream/definitely_missing.csv");
     ASSERT_FALSE(reader.has_value());
@@ -91,10 +83,6 @@ TEST(CsvReaderOpen, ExistingFileOpens) {
     auto reader = CsvReader<3>::open(csv.path());
     EXPECT_TRUE(reader.has_value());
 }
-
-// ---------------------------------------------------------------------------------------------
-// Splitting
-// ---------------------------------------------------------------------------------------------
 
 TEST(CsvReaderSplit, SplitsLineIntoFields) {
     TempCsv csv{"a,b,c\n"};
@@ -122,7 +110,6 @@ TEST(CsvReaderSplit, ReturnsRecordsInOrderWithLineNumbers) {
 }
 
 TEST(CsvReaderSplit, EmptyFieldsAreEmptyViews) {
-    // Quote rows in QandT.csv end in ",,," so trailing empty fields matter.
     TempCsv csv{",,\na,,c\na,,\n,,c\n"};
     auto reader = CsvReader<3>::open(csv.path());
     ASSERT_TRUE(reader.has_value());
@@ -158,7 +145,6 @@ TEST(CsvReaderSplit, SingleColumn) {
 }
 
 TEST(CsvReaderSplit, ShortLineAfterLongLineHasNoStaleData) {
-    // The line buffer is reused; the second record must not see leftovers from the first.
     const std::string long_field(200, 'x');
     TempCsv csv{long_field + ",yyyyyyyy,zzzzzzzz\na,b,c\n"};
     auto reader = CsvReader<3>::open(csv.path());
@@ -173,7 +159,6 @@ TEST(CsvReaderSplit, ShortLineAfterLongLineHasNoStaleData) {
 }
 
 TEST(CsvReaderSplit, HeaderIsReturnedAsAnOrdinaryRecord) {
-    // The reader knows nothing about headers; recognising one is the layer above's job.
     TempCsv csv{"Timestamp,Type,Symbol\n09:30:00.003,Q,SYNTH3\n"};
     auto reader = CsvReader<3>::open(csv.path());
     ASSERT_TRUE(reader.has_value());
@@ -185,10 +170,6 @@ TEST(CsvReaderSplit, HeaderIsReturnedAsAnOrdinaryRecord) {
                                   {2, {"09:30:00.003", "Q", "SYNTH3"}},
                               }));
 }
-
-// ---------------------------------------------------------------------------------------------
-// Skipping comments and blank lines
-// ---------------------------------------------------------------------------------------------
 
 TEST(CsvReaderSkip, SkipsCommentLinesButCountsThem) {
     TempCsv csv{"# leading comment\na,b,c\n# middle comment\nd,e,f\n#\n"};
@@ -217,8 +198,6 @@ TEST(CsvReaderSkip, SkipsBlankLinesButCountsThem) {
 }
 
 TEST(CsvReaderSkip, HashOnlyMarksACommentAtTheStartOfALine) {
-    // Decision encoded here: a comment is a line whose first character is '#'. A '#' anywhere
-    // else (including after leading whitespace) is ordinary field data.
     TempCsv csv{"a,#b,c\n #x,y,z\n"};
     auto reader = CsvReader<3>::open(csv.path());
     ASSERT_TRUE(reader.has_value());
@@ -230,10 +209,6 @@ TEST(CsvReaderSkip, HashOnlyMarksACommentAtTheStartOfALine) {
                                   {2, {" #x", "y", "z"}},
                               }));
 }
-
-// ---------------------------------------------------------------------------------------------
-// Line endings
-// ---------------------------------------------------------------------------------------------
 
 TEST(CsvReaderLineEndings, StripsTrailingCarriageReturn) {
     TempCsv csv{"a,b,c\r\nd,e,f\r\n"};
@@ -271,10 +246,6 @@ TEST(CsvReaderLineEndings, LastLineWithoutNewlineIsStillReturned) {
                               }));
 }
 
-// ---------------------------------------------------------------------------------------------
-// EOF
-// ---------------------------------------------------------------------------------------------
-
 TEST(CsvReaderEof, EmptyFileIsImmediateEof) {
     TempCsv csv{""};
     auto reader = CsvReader<3>::open(csv.path());
@@ -302,17 +273,13 @@ TEST(CsvReaderEof, EofIsRepeatable) {
 
     auto first = reader->next();
     ASSERT_TRUE(first.has_value());
-    ASSERT_TRUE(first->has_value());  // the record
+    ASSERT_TRUE(first->has_value());
     for (int i = 0; i < 3; ++i) {
         auto rec = reader->next();
         ASSERT_TRUE(rec.has_value()) << "call " << i;
         EXPECT_FALSE(rec->has_value()) << "call " << i;
     }
 }
-
-// ---------------------------------------------------------------------------------------------
-// Field-count errors
-// ---------------------------------------------------------------------------------------------
 
 /// @brief One CsvReaderFieldCount case: a line with the wrong number of fields.
 struct FieldCountCase {
@@ -344,7 +311,6 @@ INSTANTIATE_TEST_SUITE_P(Cases, CsvReaderFieldCount,
                                            FieldCountCase{"a,b", CsvErrorKind::TooFewFields},
                                            FieldCountCase{",", CsvErrorKind::TooFewFields},
                                            FieldCountCase{"a,b,c,d", CsvErrorKind::TooManyFields},
-                                           // A trailing comma starts a 4th (empty) field.
                                            FieldCountCase{"a,b,c,", CsvErrorKind::TooManyFields},
                                            FieldCountCase{",,,", CsvErrorKind::TooManyFields}));
 
@@ -372,8 +338,6 @@ TEST(CsvReaderErrors, ErrorReportsPhysicalLineNumber) {
 }
 
 TEST(CsvReaderErrors, ErrorIsSticky) {
-    // Decision encoded here: once next() fails, it keeps returning that same error, even though
-    // later lines are valid. The caller is expected to abort; this makes "carry on anyway" safe.
     TempCsv csv{"a,b\nd,e,f\n"};
     auto reader = CsvReader<3>::open(csv.path());
     ASSERT_TRUE(reader.has_value());
@@ -385,10 +349,6 @@ TEST(CsvReaderErrors, ErrorIsSticky) {
         EXPECT_EQ(rec.error().line, 1u) << "call " << i;
     }
 }
-
-// ---------------------------------------------------------------------------------------------
-// Move
-// ---------------------------------------------------------------------------------------------
 
 TEST(CsvReaderMove, MovedReaderContinuesFromSamePosition) {
     TempCsv csv{"a,b,c\nd,e,f\ng,h,i\n"};
@@ -409,10 +369,6 @@ TEST(CsvReaderMove, MovedReaderContinuesFromSamePosition) {
                               }));
 }
 
-// ---------------------------------------------------------------------------------------------
-// to_string
-// ---------------------------------------------------------------------------------------------
-
 TEST(CsvErrorKindToString, EveryKindHasADistinctName) {
     const std::vector<CsvErrorKind> kinds{CsvErrorKind::FileOpenError, CsvErrorKind::ReadError,
                                           CsvErrorKind::TooFewFields, CsvErrorKind::TooManyFields};
@@ -426,10 +382,6 @@ TEST(CsvErrorKindToString, EveryKindHasADistinctName) {
     EXPECT_EQ(names.size(), kinds.size());
 }
 
-// ---------------------------------------------------------------------------------------------
-// The real replay file
-// ---------------------------------------------------------------------------------------------
-
 TEST(CsvReaderRealFile, ReadsQandT) {
     auto reader = CsvReader<10>::open(SLIPSTREAM_DATA_DIR "/QandT.csv");
     ASSERT_TRUE(reader.has_value());
@@ -438,7 +390,6 @@ TEST(CsvReaderRealFile, ReadsQandT) {
     ASSERT_FALSE(result.error.has_value())
         << "line " << result.error->line << ": " << to_string(result.error->kind);
 
-    // 20 comment lines, the header on line 21, then 10,000 data rows on lines 22..10021.
     ASSERT_EQ(result.records.size(), 10'001u);
     EXPECT_EQ(result.records.front().line, 21u);
     EXPECT_EQ(result.records.front().fields[0], "Timestamp");

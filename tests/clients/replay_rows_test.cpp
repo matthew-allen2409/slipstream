@@ -170,8 +170,6 @@ TEST(ReplayRows, StopsAtABadRowAndReportsIt) {
     EXPECT_FALSE(result.stopped);
 }
 
-// --- wait hook -------------------------------------------------------------------------------
-
 TEST(ReplayRows, WaitHookReplacesTheSleep) {
     Replay replay{kMixed};
     FakeClock clock;
@@ -188,7 +186,7 @@ TEST(ReplayRows, WaitHookReplacesTheSleep) {
         },
         [&](FakeClock::time_point due) {
             waited.push_back(due);
-            clock.advance(due - clock.now());  // "wait" without sleeping on the clock
+            clock.advance(due - clock.now());
             return true;
         });
 
@@ -218,8 +216,6 @@ TEST(ReplayRows, LatenessIsMeasuredWhenTheWaitReturns) {
 }
 
 TEST(ReplayRows, WaitReturningFalseStopsBeforeTheRowIsHandedOn) {
-    // oe_client's wait returns false when CLOSE arrives: the trade it was waiting for must not
-    // be sent.
     Replay replay{kMixed};
     FakeClock clock;
     Pacer pacer{clock, replay.anchor()};

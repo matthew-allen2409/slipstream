@@ -12,7 +12,6 @@ namespace slipstream::codec {
 
 namespace {
 
-// ---- field widths -------------------------------------------------------------------------------
 // store_le/load_le take their width from the C++ field type. Each field's width must therefore
 // equal the gap to the next offset in wire.hpp, or changing a struct field's type would silently
 // change the wire format.
@@ -53,10 +52,7 @@ static_assert(sizeof(ExecReport::filled_qty) == exec_report::avg_px - exec_repor
 static_assert(sizeof(ExecReport::avg_px) == exec_report::reason_code - exec_report::avg_px);
 static_assert(sizeof(ExecReport::reason_code) == exec_report::kSize - exec_report::reason_code);
 
-// The header's body_len is a uint16.
 static_assert(kMaxBodySize <= UINT16_MAX);
-
-// ---- per-message wire facts --------------------------------------------------------------------
 
 /// @brief Ties each message struct to its msg_type, so the shared encode prologue below cannot
 ///        pair a type with the wrong header.
@@ -132,9 +128,6 @@ std::optional<Symbol> read_symbol(std::span<const std::byte> body, std::size_t o
 
 }  // namespace
 
-// ---- Quote
-// ----------------------------------------------------------------------------------------
-
 std::expected<std::size_t, EncodeError> encode(const Quote& message,
                                                std::span<std::byte> out) noexcept {
     const auto body{begin_frame<Quote>(out)};
@@ -171,9 +164,6 @@ std::expected<Quote, DecodeError> decode_quote(std::span<const std::byte> body) 
         .ask_px = load_le<decltype(Quote::ask_px)>(body, quote::ask_px),
     };
 }
-
-// ---- Trade
-// ----------------------------------------------------------------------------------------
 
 std::expected<std::size_t, EncodeError> encode(const Trade& message,
                                                std::span<std::byte> out) noexcept {
@@ -213,9 +203,6 @@ std::expected<Trade, DecodeError> decode_trade(std::span<const std::byte> body) 
     };
 }
 
-// ---- Heartbeat
-// ------------------------------------------------------------------------------------
-
 std::expected<std::size_t, EncodeError> encode(const Heartbeat& message,
                                                std::span<std::byte> out) noexcept {
     const auto body{begin_frame<Heartbeat>(out)};
@@ -237,9 +224,6 @@ std::expected<Heartbeat, DecodeError> decode_heartbeat(std::span<const std::byte
         .ts_ns = load_le<decltype(Heartbeat::ts_ns)>(body, heartbeat::ts_ns),
     };
 }
-
-// ---- SessionControl
-// -------------------------------------------------------------------------------
 
 std::expected<std::size_t, EncodeError> encode(const SessionControl& message,
                                                std::span<std::byte> out) noexcept {
@@ -273,9 +257,6 @@ std::expected<SessionControl, DecodeError> decode_session_control(
         .state = state,
     };
 }
-
-// ---- NewOrder
-// -------------------------------------------------------------------------------------
 
 std::expected<std::size_t, EncodeError> encode(const NewOrder& message,
                                                std::span<std::byte> out) noexcept {
@@ -322,9 +303,6 @@ std::expected<NewOrder, DecodeError> decode_new_order(std::span<const std::byte>
     };
 }
 
-// ---- ExecReport
-// -----------------------------------------------------------------------------------
-
 std::expected<std::size_t, EncodeError> encode(const ExecReport& message,
                                                std::span<std::byte> out) noexcept {
     const auto body{begin_frame<ExecReport>(out)};
@@ -354,7 +332,6 @@ std::expected<ExecReport, DecodeError> decode_exec_report(
         return std::unexpected{DecodeError::BadField};
     }
 
-    // reason_code is a plain uint8 on the wire (not an enum), so every value is accepted.
     return ExecReport{
         .client_order_id =
             load_le<decltype(ExecReport::client_order_id)>(body, exec_report::client_order_id),

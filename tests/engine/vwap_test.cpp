@@ -46,12 +46,10 @@ Quote quote(std::uint64_t ts_ns, Qty bid_qty, std::int64_t bid_px, Qty ask_qty,
                  .ask_px = px(ask_px)};
 }
 
-// A quote whose per-quote VWAP is exactly @p price (both sides at that price).
 Quote flat(std::uint64_t ts_ns, std::int64_t price) {
     return quote(ts_ns, 100, price, 100, price);
 }
 
-// The spec's worked example (§1): per-quote VWAPs 20.6 and 23.8462, mean 22.2231.
 Quote spec_quote_1(std::uint64_t ts_ns) {
     return quote(ts_ns, 200, 200'000, 300, 210'000);
 }
@@ -64,8 +62,6 @@ static_assert(noexcept(std::declval<VwapWindow<>&>().add(std::declval<const Quot
 static_assert(noexcept(std::declval<const VwapWindow<>&>().vwap()));
 static_assert(std::is_trivially_copyable_v<VwapWindow<>>);
 
-// --- quote_vwap --------------------------------------------------------------------------------
-
 TEST(QuoteVwap, SpecWorkedExample) {
     EXPECT_EQ(quote_vwap(spec_quote_1(0)), px(206'000)) << "20.6 exactly";
     EXPECT_EQ(quote_vwap(spec_quote_2(0)), px(238'462)) << "23.846153... rounds to 23.8462";
@@ -76,7 +72,6 @@ TEST(QuoteVwap, BothSidesEmptyHasNoVwap) {
 }
 
 TEST(QuoteVwap, EmptyBidIsTheAskPrice) {
-    // The bid's price is ignored: a cancelled side contributes nothing (Assumption 15).
     EXPECT_EQ(quote_vwap(quote(0, 0, 999'999, 300, 210'000)), px(210'000));
 }
 
@@ -85,7 +80,6 @@ TEST(QuoteVwap, EmptyAskIsTheBidPrice) {
 }
 
 TEST(QuoteVwap, ZeroPriceIsAValidPrice) {
-    // 100 @ 0 and 100 @ 10: the zero price pulls the VWAP down, it isn't ignored.
     EXPECT_EQ(quote_vwap(quote(0, 100, 0, 100, 100'000)), px(50'000));
 }
 
@@ -111,8 +105,6 @@ TEST(QuoteVwap, IsConstexpr) {
                                    .ask_px = Price::from_raw(20)}) == Price::from_raw(15));
     SUCCEED();
 }
-
-// --- the window: basics ------------------------------------------------------------------------
 
 TEST(VwapWindow, StartsEmpty) {
     const VwapWindow<> window{30 * kSec};
@@ -168,8 +160,6 @@ TEST(VwapWindow, OneSidedQuoteIsAdded) {
     EXPECT_EQ(window.vwap(), px(210'000));
 }
 
-// --- eviction ----------------------------------------------------------------------------------
-
 TEST(VwapWindow, QuoteJustInsideTheWindowStays) {
     const std::uint64_t window_ns = 30 * kSec;
     VwapWindow<> window{window_ns};
@@ -196,7 +186,7 @@ TEST(VwapWindow, EvictsOnlyWhatExpired) {
     ASSERT_EQ(window.add(flat(1 * kSec, 100'000)), AddResult::Added);
     ASSERT_EQ(window.add(flat(4 * kSec, 200'000)), AddResult::Added);
     ASSERT_EQ(window.add(flat(8 * kSec, 300'000)), AddResult::Added);
-    ASSERT_EQ(window.add(flat(12 * kSec, 400'000)), AddResult::Added);  // 1 s expires
+    ASSERT_EQ(window.add(flat(12 * kSec, 400'000)), AddResult::Added);
 
     EXPECT_EQ(window.count(), 3U);
     EXPECT_EQ(window.vwap(), px(300'000)) << "(20 + 30 + 40) / 3";
@@ -230,8 +220,6 @@ TEST(VwapWindow, LongGapReplacesTheWholeWindow) {
     EXPECT_EQ(window.vwap(), px(500'000));
 }
 
-// --- quotes with no VWAP -----------------------------------------------------------------------
-
 TEST(VwapWindow, BothSidesEmptyIsNotAdded) {
     VwapWindow<> window{30 * kSec};
     ASSERT_EQ(window.add(flat(1 * kSec, 100'000)), AddResult::Added);
@@ -242,7 +230,6 @@ TEST(VwapWindow, BothSidesEmptyIsNotAdded) {
 }
 
 TEST(VwapWindow, BothSidesEmptyStillMovesTimeAndEvicts) {
-    // Time moved even though nothing was added: the window can empty out.
     VwapWindow<> window{30 * kSec};
     ASSERT_EQ(window.add(flat(1 * kSec, 100'000)), AddResult::Added);
     ASSERT_EQ(window.add(flat(2 * kSec, 200'000)), AddResult::Added);
@@ -263,8 +250,6 @@ TEST(VwapWindow, RefillsAfterEmptying) {
     EXPECT_EQ(window.vwap(), px(700'000)) << "nothing of the old sum may be left over";
 }
 
-// --- overflow: fail closed ---------------------------------------------------------------------
-
 TEST(VwapWindowOverflow, FullWindowRefusesAndIsUnchanged) {
     VwapWindow<4> window{30 * kSec};
     for (std::uint64_t i = 1; i <= 4; ++i) {
@@ -279,7 +264,6 @@ TEST(VwapWindowOverflow, FullWindowRefusesAndIsUnchanged) {
 }
 
 TEST(VwapWindowOverflow, EvictionMakesRoomBeforeThePush) {
-    // Full, but the oldest entry has expired by the new quote's time: evict first, then push.
     VwapWindow<4> window{10 * kSec};
     for (std::uint64_t i = 0; i < 4; ++i) {
         ASSERT_EQ(window.add(flat(i * kSec, 100'000)), AddResult::Added);
@@ -302,17 +286,13 @@ TEST(VwapWindowOverflow, RecoversOnceTimeMovesOn) {
     EXPECT_EQ(window.vwap(), px(300'000));
 }
 
-// --- against a brute-force recompute -----------------------------------------------------------
-
-// The ticket's randomised check: after every add, the window must equal a from-scratch mean over
-// every quote so far with ts in (now - window, now] and a VWAP.
 TEST(VwapWindow, MatchesBruteForceOverRandomQuotes) {
     const std::uint64_t window_ns = 50'000;
     VwapWindow<> window{window_ns};
     std::vector<Quote> history;
 
     std::mt19937_64 rng{20261213};  // NOLINT(bugprone-random-generator-seed): reproducible
-    std::uniform_int_distribution<std::uint64_t> gap{0, 2'000};  // 0: equal timestamps
+    std::uniform_int_distribution<std::uint64_t> gap{0, 2'000};
     std::uniform_int_distribution<std::uint32_t> qty{1, 1'000};
     std::uniform_int_distribution<std::int64_t> price{-1'000'000, 100'000'000};
     std::bernoulli_distribution empty_side{0.1};
@@ -342,8 +322,6 @@ TEST(VwapWindow, MatchesBruteForceOverRandomQuotes) {
         ASSERT_EQ(window.vwap(), expected) << "quote " << i;
     }
 }
-
-// --- preconditions, value semantics, allocation ------------------------------------------------
 
 #ifndef NDEBUG
 TEST(VwapWindowDeathTest, TimeGoingBackwardsAsserts) {

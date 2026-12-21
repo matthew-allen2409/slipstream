@@ -10,11 +10,8 @@ Participation::Participation(std::uint64_t window_ns, std::uint32_t cap_ppm) noe
 bool Participation::on_quote(const codec::Quote& quote) noexcept {
     advance(quote.ts_ns);
 
-    // Widen before adding: two u32 quantities can overflow a u32.
     const std::uint64_t volume = std::uint64_t{quote.bid_qty} + quote.ask_qty;
 
-    // An empty quote adds nothing, and a quote already a full window old by "now" (a trade on
-    // the other stream moved time past it) has expired. Neither needs a slot.
     if (volume == 0 || quote.ts_ns + m_window_ns <= m_now_ns) {
         return true;
     }

@@ -22,7 +22,6 @@ using slipstream::test::AllocGuard;
 template <std::size_t Capacity, OverflowPolicy Policy = OverflowPolicy::Reject>
 using IntWindow = RingWindow<int, Capacity, Policy>;
 
-// Pops everything, oldest first, so a test can compare the whole contents in one EXPECT.
 template <class Window>
 std::vector<int> drain(Window& window) {
     std::vector<int> out;
@@ -33,7 +32,6 @@ std::vector<int> drain(Window& window) {
     return out;
 }
 
-// Pushes each value, failing the test if any push is refused.
 template <class Window>
 void push_all(Window& window, std::initializer_list<int> values) {
     for (const int v : values) {
@@ -47,8 +45,6 @@ static_assert(std::is_trivially_copyable_v<IntWindow<8>>);
 static_assert(noexcept(std::declval<IntWindow<8>&>().push(1)));
 static_assert(noexcept(std::declval<IntWindow<8>&>().pop_front()));
 static_assert(noexcept(std::declval<const IntWindow<8>&>().front()));
-
-// --- basics ------------------------------------------------------------------------------------
 
 TEST(RingWindow, StartsEmpty) {
     const IntWindow<4> window;
@@ -99,8 +95,6 @@ TEST(RingWindow, CapacityOne) {
     EXPECT_EQ(window.front(), 9);
 }
 
-// --- wrapping ----------------------------------------------------------------------------------
-
 TEST(RingWindow, FillsToCapacity) {
     IntWindow<4> window;
     push_all(window, {1, 2, 3, 4});
@@ -110,7 +104,6 @@ TEST(RingWindow, FillsToCapacity) {
 }
 
 TEST(RingWindow, WrapsPastTheEndOfStorage) {
-    // Slots 0..3. After popping two, the head is at slot 2 and the next pushes land in 0 and 1.
     IntWindow<4> window;
     push_all(window, {1, 2, 3, 4});
     window.pop_front();
@@ -123,7 +116,6 @@ TEST(RingWindow, WrapsPastTheEndOfStorage) {
 }
 
 TEST(RingWindow, HeadWrapsToo) {
-    // Walk the head all the way round the storage several times, one element at a time.
     IntWindow<4> window;
     for (int i = 0; i < 20; ++i) {
         ASSERT_TRUE(window.push(i));
@@ -134,7 +126,6 @@ TEST(RingWindow, HeadWrapsToo) {
 }
 
 TEST(RingWindow, MatchesADequeUnderRandomPushesAndPops) {
-    // Model check: the same random operations on a std::deque must give the same contents.
     IntWindow<8> window;
     std::deque<int> model;
     std::mt19937 rng{12345};  // NOLINT(bugprone-random-generator-seed): fixed seed, reproducible
@@ -158,8 +149,6 @@ TEST(RingWindow, MatchesADequeUnderRandomPushesAndPops) {
         }
     }
 }
-
-// --- overflow policies -------------------------------------------------------------------------
 
 TEST(RingWindowReject, PushWhenFullReturnsFalseAndChangesNothing) {
     IntWindow<4, OverflowPolicy::Reject> window;
@@ -199,7 +188,6 @@ TEST(RingWindowEvictOldest, KeepsTheNewestCapacityElements) {
 }
 
 TEST(RingWindowAbortDeathTest, PushWhenFullAborts) {
-    // Not gated on NDEBUG: Abort must stop the process in release builds too.
     IntWindow<4, OverflowPolicy::Abort> window;
     push_all(window, {1, 2, 3, 4});
     EXPECT_DEATH((void)window.push(5), "");
@@ -213,8 +201,6 @@ TEST(RingWindowAbort, PushBelowCapacityIsNormal) {
     EXPECT_EQ(drain(window), (std::vector{2, 3, 4, 5}));
 }
 
-// --- preconditions -----------------------------------------------------------------------------
-
 #ifndef NDEBUG
 TEST(RingWindowDeathTest, FrontOnEmptyAsserts) {
     const IntWindow<4> window;
@@ -226,8 +212,6 @@ TEST(RingWindowDeathTest, PopOnEmptyAsserts) {
     EXPECT_DEATH(window.pop_front(), "");
 }
 #endif
-
-// --- value semantics and allocation -------------------------------------------------------------
 
 TEST(RingWindow, CopyIsIndependent) {
     IntWindow<4> window;
@@ -257,7 +241,7 @@ TEST(RingWindow, HoldsStructs) {
 }
 
 TEST(RingWindow, PushAndPopDoNotAllocate) {
-    IntWindow<4096> window;  // the VWAP window's capacity
+    IntWindow<4096> window;
     const AllocGuard guard;
     for (int i = 0; i < 10'000; ++i) {
         if (window.full()) {

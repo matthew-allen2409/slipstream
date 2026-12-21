@@ -19,43 +19,10 @@
 #include "codec/wire.hpp"
 #include "support/alloc_guard.hpp"
 
-// Expected API (src/codec/frame_parser.hpp, namespace slipstream::codec):
-//
-//   struct Frame {
-//       MsgType type;
-//       std::span<const std::byte> body;   // a view into the parser's buffer, not a copy
-//   };
-//
-//   class FrameParser {
-//   public:
-//       static constexpr std::size_t kCapacity = 4096;
-//
-//       // Copies as much of `data` as fits into the internal buffer and returns how many bytes
-//       // were accepted. Accepts fewer than data.size() only when the buffer is full; the caller
-//       // then drains frames with next() and feeds the remainder.
-//       std::size_t feed(std::span<const std::byte> data) noexcept;
-//
-//       // Returns:
-//       //   a Frame        a complete frame whose header has been validated. Its body view is
-//       //                  valid until the next call to feed() or next().
-//       //   std::nullopt   not enough bytes yet for a whole frame (NOT an error)
-//       //   a DecodeError  BadVersion, UnknownType or BadBodyLen, reported as soon as the 4-byte
-//       //                  header has arrived, without waiting for the body.
-//       // A TCP stream cannot be resynchronised after a bad header, so once next() has returned
-//       // an error it returns that same error forever. The caller should close the connection.
-//       std::expected<std::optional<Frame>, DecodeError> next() noexcept;
-//
-//       // Bytes accepted by feed() and not yet returned as part of a frame.
-//       std::size_t buffered() const noexcept;
-//   };
-
 namespace {
 
 using namespace slipstream::codec;
 using slipstream::core::Price;
-
-// ---- building byte streams -------------------------------------------------------------------
-// Frames are produced with the codec's encode(), which codec_test.cpp verifies byte for byte.
 
 using Bytes = std::vector<std::byte>;
 
@@ -79,7 +46,6 @@ Bytes concat(const std::vector<Bytes>& frames) {
     return out;
 }
 
-// One frame of every message type, in wire order.
 std::vector<Bytes> one_of_each() {
     return {
         frame_of(Quote{.symbol = sym("SYNTH1"),
@@ -113,8 +79,6 @@ std::vector<Bytes> one_of_each() {
     };
 }
 
-// `count` frames cycling through every type, with fields that differ per frame so that a frame
-// returned twice, skipped or reordered is detected.
 std::vector<Bytes> mixed_frames(std::size_t count) {
     std::vector<Bytes> out;
     out.reserve(count);
@@ -172,17 +136,12 @@ Bytes header_bytes(std::uint16_t body_len, std::uint8_t type, std::uint8_t versi
             static_cast<std::byte>(type), static_cast<std::byte>(version)};
 }
 
-// ---- reading frames back ---------------------------------------------------------------------
-
-// A copy of one parsed frame. The parser's body view only lives until the next call, so tests
-// copy it before moving on.
 struct Parsed {
     MsgType type{};
     Bytes body;
     bool operator==(const Parsed&) const = default;
 };
 
-// What the parser should return for an encoded frame, worked out from the bytes directly.
 Parsed expected_frame(const Bytes& frame) {
     return {static_cast<MsgType>(frame.at(header::msg_type)),
             Bytes(frame.begin() + static_cast<std::ptrdiff_t>(header::kSize), frame.end())};
@@ -196,7 +155,6 @@ std::vector<Parsed> expected_frames(const std::vector<Bytes>& frames) {
     return out;
 }
 
-// Calls next() until it reports "need more bytes", copying out each frame.
 std::vector<Parsed> drain(FrameParser& parser) {
     std::vector<Parsed> out;
     while (true) {
@@ -213,7 +171,6 @@ std::vector<Parsed> drain(FrameParser& parser) {
     }
 }
 
-// Feeds all of `data`, draining whenever the buffer fills, the way a recv() loop would.
 std::vector<Parsed> feed_all(FrameParser& parser, std::span<const std::byte> data) {
     std::vector<Parsed> out;
     while (!data.empty()) {
@@ -229,7 +186,6 @@ std::vector<Parsed> feed_all(FrameParser& parser, std::span<const std::byte> dat
     return out;
 }
 
-// Feeds `bytes` to a fresh parser and returns the error next() reports, if any.
 std::optional<DecodeError> error_for(const Bytes& bytes) {
     FrameParser parser;
     EXPECT_EQ(parser.feed(bytes), bytes.size());
@@ -239,8 +195,6 @@ std::optional<DecodeError> error_for(const Bytes& bytes) {
     }
     return result.error();
 }
-
-// ---- basics ----------------------------------------------------------------------------------
 
 TEST(FrameParser, EmptyParserNeedsMoreBytes) {
     FrameParser parser;
@@ -260,7 +214,6 @@ TEST(FrameParser, HeaderAloneIsNotAFrame) {
     EXPECT_EQ(parser.buffered(), header::kSize);
 }
 
-// Fewer than 4 bytes cannot be judged at all, even if they look wrong: wait for the rest.
 TEST(FrameParser, PartialHeaderIsNotAnError) {
     const auto bad = header_bytes(1, 99, 7);
     FrameParser parser;
@@ -270,7 +223,6 @@ TEST(FrameParser, PartialHeaderIsNotAnError) {
     EXPECT_FALSE(result->has_value());
 }
 
-// Each type comes out with the right MsgType, and its body decodes back to the original.
 template <class Msg>
 void expect_round_trip_through_parser(const Msg& msg, MsgType type) {
     const auto bytes = frame_of(msg);
@@ -328,8 +280,6 @@ TEST(FrameParser, EveryMessageTypeParsesAndDecodes) {
                                                 .reason_code = 2},
                                      MsgType::ExecReport);
 }
-
-// ---- frames split across feed() calls (the spec's recv()-boundary requirement) ---------------
 
 TEST(FrameParser, FrameSplitAtEveryByteBoundary) {
     for (const auto& frame : one_of_each()) {
@@ -389,14 +339,12 @@ TEST(FrameParser, SeveralFramesInOneFeedWithTrailingPartial) {
     EXPECT_EQ(parser.buffered(), 0u);
 }
 
-// A long stream (several times the buffer size) in random-sized chunks must come out identical to
-// the frames that went in. Passing this needs the buffer to reuse space (compaction).
 TEST(FrameParser, RandomChunkingMatchesWholeStream) {
     const auto frames = mixed_frames(600);
     const auto stream = concat(frames);
     ASSERT_GT(stream.size(), 4 * FrameParser::kCapacity);
 
-    std::mt19937 rng(20261124);  // fixed seed: failures are reproducible
+    std::mt19937 rng(20261124);
     std::uniform_int_distribution<std::size_t> chunk_size(1, 300);
 
     FrameParser parser;
@@ -414,8 +362,6 @@ TEST(FrameParser, RandomChunkingMatchesWholeStream) {
     EXPECT_EQ(parser.buffered(), 0u);
 }
 
-// ---- a full buffer ---------------------------------------------------------------------------
-
 TEST(FrameParser, FeedStopsWhenBufferIsFull) {
     const auto frames = mixed_frames(300);
     const auto stream = concat(frames);
@@ -428,17 +374,12 @@ TEST(FrameParser, FeedStopsWhenBufferIsFull) {
     EXPECT_EQ(parser.feed(std::span(stream).subspan(accepted)), 0u)
         << "a full buffer accepts nothing more until frames are drained";
 
-    // Draining frees space; everything still comes out, in order.
     auto got = drain(parser);
     const auto rest = feed_all(parser, std::span(stream).subspan(accepted));
     got.insert(got.end(), rest.begin(), rest.end());
     EXPECT_EQ(got, expected_frames(frames));
 }
 
-// ---- writable() + commit(): recv() straight into the buffer ----------------------------------
-
-// Copies up to `n` bytes of `data` into writable() and commits them, as recv_some() would.
-// Returns how many bytes were written.
 std::size_t write_some(FrameParser& parser, std::span<const std::byte> data, std::size_t n) {
     const auto space = parser.writable();
     const std::size_t count = std::min({n, data.size(), space.size()});
@@ -468,7 +409,7 @@ TEST(FrameParser, UncommittedBytesAreInvisible) {
 
     FrameParser parser;
     const auto space = parser.writable();
-    std::copy(frame.begin(), frame.end(), space.begin());  // written, but not committed
+    std::copy(frame.begin(), frame.end(), space.begin());
 
     EXPECT_EQ(parser.buffered(), 0u);
     const auto result = parser.next();
@@ -486,7 +427,6 @@ TEST(FrameParser, CommitZeroChangesNothing) {
     EXPECT_EQ(parser.writable().size(), FrameParser::kCapacity);
 }
 
-// recv() is allowed to fill the whole span it is given; committing all of it must be accepted.
 TEST(FrameParser, CommittingTheWholeSpanIsAllowed) {
     const auto frames = mixed_frames(300);
     const auto stream = concat(frames);
@@ -499,7 +439,6 @@ TEST(FrameParser, CommittingTheWholeSpanIsAllowed) {
     parser.commit(space.size());
     EXPECT_EQ(parser.buffered(), FrameParser::kCapacity);
 
-    // Everything still comes out in order once the rest of the stream follows.
     auto got = drain(parser);
     std::span<const std::byte> rest = std::span(stream).subspan(FrameParser::kCapacity);
     while (!rest.empty()) {
@@ -510,8 +449,6 @@ TEST(FrameParser, CommittingTheWholeSpanIsAllowed) {
     EXPECT_EQ(got, expected_frames(frames));
 }
 
-// A partial frame left over after draining is moved to the front, so writable() offers all the
-// remaining space and the frame completes correctly.
 TEST(FrameParser, WritableCompactsALeftoverPartialFrame) {
     const auto frames = one_of_each();
     const Bytes& partial = frames[1];
@@ -552,14 +489,12 @@ TEST(FrameParser, FrameSplitAcrossCommitsAtEveryByteBoundary) {
     }
 }
 
-// recv() returns however many bytes happen to be available. Random amounts through
-// writable()/commit() must give the same frames as the whole stream at once.
 TEST(FrameParser, RandomCommitSizesMatchWholeStream) {
     const auto frames = mixed_frames(600);
     const auto stream = concat(frames);
     ASSERT_GT(stream.size(), 4 * FrameParser::kCapacity);
 
-    std::mt19937 rng(20261205);  // fixed seed: failures are reproducible
+    std::mt19937 rng(20261205);
     std::uniform_int_distribution<std::size_t> chunk_size(1, 300);
 
     FrameParser parser;
@@ -608,8 +543,6 @@ TEST(FrameParserDeathTest, CommittingMoreThanWritableAsserts) {
 }
 #endif
 
-// ---- bad headers -----------------------------------------------------------------------------
-
 TEST(FrameParser, RejectsWrongVersion) {
     EXPECT_EQ(error_for(header_bytes(quote::kSize, 1, 0)), DecodeError::BadVersion);
     EXPECT_EQ(error_for(header_bytes(quote::kSize, 1, 2)), DecodeError::BadVersion);
@@ -617,18 +550,16 @@ TEST(FrameParser, RejectsWrongVersion) {
 
 TEST(FrameParser, RejectsUnknownMessageType) {
     EXPECT_EQ(error_for(header_bytes(8, 0, 1)), DecodeError::UnknownType);
-    EXPECT_EQ(error_for(header_bytes(8, 5, 1)), DecodeError::UnknownType);  // gap between 4 and 10
+    EXPECT_EQ(error_for(header_bytes(8, 5, 1)), DecodeError::UnknownType);
     EXPECT_EQ(error_for(header_bytes(8, 99, 1)), DecodeError::UnknownType);
 }
 
 TEST(FrameParser, RejectsBodyLengthThatDoesNotMatchType) {
     EXPECT_EQ(error_for(header_bytes(quote::kSize - 1, 1, 1)), DecodeError::BadBodyLen);
     EXPECT_EQ(error_for(header_bytes(0, 3, 1)), DecodeError::BadBodyLen);
-    EXPECT_EQ(error_for(header_bytes(trade::kSize + 8, 2, 1)), DecodeError::BadBodyLen);  // 49
+    EXPECT_EQ(error_for(header_bytes(trade::kSize + 8, 2, 1)), DecodeError::BadBodyLen);
 }
 
-// A huge body_len must be rejected from the header alone. If the parser waited for 65535 bytes
-// it would hang, and the body could never fit in a 4 KiB buffer anyway.
 TEST(FrameParser, RejectsHugeBodyLengthWithoutWaitingForBody) {
     EXPECT_EQ(error_for(header_bytes(0xFFFF, 1, 1)), DecodeError::BadBodyLen);
 }
@@ -644,8 +575,6 @@ TEST(FrameParser, ErrorIsSticky) {
     ASSERT_FALSE(second.has_value());
     EXPECT_EQ(second.error(), first.error());
 
-    // Even valid bytes arriving afterwards must not "recover" the stream: there is no way to know
-    // where the next real frame starts. (Whether feed() accepts them is up to the parser.)
     const auto good = one_of_each().front();
     static_cast<void>(parser.feed(good));
     const auto third = parser.next();
@@ -672,8 +601,6 @@ TEST(FrameParser, FramesBeforeABadHeaderAreStillDelivered) {
     ASSERT_FALSE(result.has_value());
     EXPECT_EQ(result.error(), DecodeError::UnknownType);
 }
-
-// ---- no heap allocation ----------------------------------------------------------------------
 
 TEST(FrameParser, DoesNotAllocate) {
     const auto frames = mixed_frames(600);
@@ -706,7 +633,7 @@ TEST(FrameParser, DoesNotAllocate) {
                 ++got;
             }
             count += got;
-            stalled = accepted == 0 && got == 0;  // a broken parser must fail, not loop forever
+            stalled = accepted == 0 && got == 0;
         }
         allocations = guard.allocations();
     }

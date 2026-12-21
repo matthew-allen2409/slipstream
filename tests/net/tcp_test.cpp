@@ -86,12 +86,10 @@ std::vector<std::byte> recv_until_closed(TcpStream& stream) {
 std::vector<std::byte> pattern(std::size_t size) {
     std::vector<std::byte> v(size);
     for (std::size_t i = 0; i < size; ++i) {
-        v[i] = static_cast<std::byte>((i * 31) % 251);  // 251 is prime: no power-of-2 alignment
+        v[i] = static_cast<std::byte>((i * 31) % 251);
     }
     return v;
 }
-
-// --- TcpListener -----------------------------------------------------------------------------
 
 TEST(TcpListener, PortZeroPicksARealPort) {
     const auto listener = listen_any_port();
@@ -106,8 +104,6 @@ TEST(TcpListener, BindToPortInUseFails) {
     EXPECT_EQ(second.error().kind, NetErrorKind::Other);
     EXPECT_EQ(second.error().errno_value, EADDRINUSE);
 }
-
-// --- TcpStream::connect ----------------------------------------------------------------------
 
 TEST(TcpStreamConnect, ConnectsToListener) {
     auto listener = listen_any_port();
@@ -143,7 +139,6 @@ TEST(TcpStreamConnect, GivesUpAfterMaxAttempts) {
     ASSERT_FALSE(client.has_value());
     EXPECT_EQ(client.error().kind, NetErrorKind::Other);
     EXPECT_EQ(client.error().errno_value, ECONNREFUSED);
-    // 3 attempts with 1 ms sleeps between them: well under a second, but not instant.
     EXPECT_GE(elapsed, 2ms);
     EXPECT_LT(elapsed, 1s);
 }
@@ -178,14 +173,11 @@ TEST(TcpStreamConnect, RetriesUntilListenerAppears) {
 }
 
 TEST(TcpStreamConnect, UnresolvableHostIsResolveError) {
-    // .invalid is reserved (RFC 6761) and never resolves.
     const auto client = TcpStream::connect("no-such-host.invalid", 9000, kFastFail);
     ASSERT_FALSE(client.has_value());
     EXPECT_EQ(client.error().kind, NetErrorKind::Resolve);
     EXPECT_NE(client.error().errno_value, 0);
 }
-
-// --- TcpStream -------------------------------------------------------------------------------
 
 TEST(TcpStream, SmallRoundTrip) {
     auto listener = listen_any_port();
@@ -193,13 +185,14 @@ TEST(TcpStream, SmallRoundTrip) {
 
     const auto msg = pattern(41);
     ASSERT_TRUE(client.send_all(msg).has_value());
-    { auto drop = std::move(client); }  // close so the server's read loop ends
+    {
+        auto drop = std::move(client);
+    }
 
     EXPECT_EQ(recv_until_closed(server), msg);
 }
 
 TEST(TcpStream, LargeSendArrivesIntact) {
-    // Far larger than the socket buffers, so send() must return partial writes and block.
     const auto data = pattern(std::size_t{8} * 1024 * 1024);
     auto listener = listen_any_port();
     auto [client, server] = connected_pair(listener);
@@ -239,7 +232,6 @@ TEST(TcpStream, OrderlyCloseIsPeerClosed) {
 }
 
 TEST(TcpStream, SendToClosedPeerIsResetNotSigpipe) {
-    // If MSG_NOSIGNAL were missing, SIGPIPE would kill the test binary here.
     auto listener = listen_any_port();
     auto [client, server] = connected_pair(listener);
     { auto drop = std::move(server); }
@@ -263,10 +255,8 @@ TEST(TcpStream, ShutdownWriteStillAllowsReceiving) {
     ASSERT_TRUE(client.send_all(request).has_value());
     ASSERT_TRUE(client.shutdown_write().has_value());
 
-    // The server sees the data, then an orderly close...
     EXPECT_EQ(recv_until_closed(server), request);
 
-    // ...but can still reply, and the half-closed client still receives it.
     const auto reply = pattern(20);
     ASSERT_TRUE(server.send_all(reply).has_value());
     { auto drop = std::move(server); }

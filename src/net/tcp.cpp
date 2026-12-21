@@ -70,7 +70,6 @@ struct ConnectFailure {
 std::expected<Fd, ConnectFailure> connect_any(const addrinfo* list) {
     ConnectFailure failure{};
     for (const addrinfo* ai = list; ai != nullptr; ai = ai->ai_next) {
-        // Owned by Fd from the start, so every exit path closes it.
         Fd fd{::socket(ai->ai_family, ai->ai_socktype | SOCK_CLOEXEC, ai->ai_protocol)};
         if (!fd) {
             if (!failure.retryable) {
@@ -124,7 +123,7 @@ std::expected<Fd, NetError> bind_any(const addrinfo* list) {
 ///
 /// Needed when binding port 0: only the kernel knows which port it picked.
 std::expected<std::uint16_t, NetError> local_port(const Fd& fd) {
-    sockaddr_storage addr{};  // large enough for any address family
+    sockaddr_storage addr{};
     socklen_t len = sizeof addr;
     if (::getsockname(fd.get(), reinterpret_cast<sockaddr*>(&addr), &len) != 0) {
         return std::unexpected{from_errno(errno)};
@@ -202,17 +201,15 @@ std::expected<std::size_t, NetError> TcpStream::recv_some(std::span<std::byte> b
             return static_cast<std::size_t>(result);
         }
 
-        // 0 is not an error code: it is the peer's FIN. Everything they sent has been read.
         if (result == 0) {
             return std::unexpected{NetError{.kind = NetErrorKind::PeerClosed}};
         }
 
-        // Interrupted before any data arrived: nothing was read, so just wait again.
         if (errno == EINTR) {
             continue;
         }
 
-        return std::unexpected{from_errno(errno)};  // ECONNRESET → Reset
+        return std::unexpected{from_errno(errno)};
     }
 }
 

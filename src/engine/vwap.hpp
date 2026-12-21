@@ -22,7 +22,6 @@ namespace slipstream::engine {
 /// quote's VWAP is that side's price.
 /// @return std::nullopt if both quantities are zero: there is nothing to average.
 [[nodiscard]] constexpr std::optional<core::Price> quote_vwap(const codec::Quote& quote) noexcept {
-    // Widen before adding: two u32 quantities can overflow a u32.
     const std::uint64_t total_qty = std::uint64_t{quote.bid_qty} + quote.ask_qty;
     if (total_qty == 0) {
         return std::nullopt;

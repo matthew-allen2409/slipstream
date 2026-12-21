@@ -93,7 +93,7 @@ std::expected<SessionEnd, std::string> Session::run() {
     // or the OE client has been silent for the interval, whichever comes first (README
     // Assumption 26). Market data wakes poll() but never moves the deadline.
     using Clock = StalenessTimer::Clock;
-    m_staleness = StalenessTimer{m_staleness.interval(), Clock::now()};  // silence counts from OPEN
+    m_staleness = StalenessTimer{m_staleness.interval(), Clock::now()};
     SessionEnd end;
     while (!end.oe) {
         std::array<::pollfd, 2> fds{
@@ -124,7 +124,6 @@ std::expected<SessionEnd, std::string> Session::run() {
             }
         }
 
-        // Whatever woke poll() (a timeout, market data, a signal), check the deadline itself.
         if (const auto now = Clock::now(); !end.oe && m_staleness.expired(now)) {
             if (auto sent = send_heartbeat(now); !sent) {
                 end.oe = std::move(sent.error());
@@ -149,7 +148,7 @@ std::expected<void, Ended> Session::serve(net::Connection& connection, std::stri
             return std::unexpected{Ended{.reason = std::format("{}", frame.error())}};
         }
         if (!*frame) {
-            return {};  // drained: wait for the next readiness report
+            return {};
         }
 
         const codec::Frame& f = **frame;
@@ -186,15 +185,13 @@ std::expected<void, Ended> Session::handle(const codec::Quote& quote, std::strin
 }
 
 std::expected<void, Ended> Session::handle(const codec::Trade& trade, std::string_view name) {
-    // Any OE message resets the staleness deadline, even a trade for another symbol.
     m_staleness.on_message(StalenessTimer::Clock::now());
 
     const engine::Decision decision = m_engine.on_message(trade);
     if (decision.verdict == engine::Verdict::Discarded) {
-        return {};  // other symbols are never answered (Assumption 9)
+        return {};
     }
 
-    // Always on m_oe: orders go to the order-entry client whichever stream the trade came in on.
     const std::uint64_t id = m_next_order_id++;
     if (auto sent = m_oe.send(make_new_order(trade, decision, id, wall_clock_ns())); !sent) {
         return std::unexpected{

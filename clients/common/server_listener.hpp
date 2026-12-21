@@ -79,14 +79,13 @@ public:
         ::pollfd pfd{.fd = m_session.native_handle(), .events = POLLIN, .revents = 0};
         const int ready = ::ppoll(&pfd, 1, timeout, nullptr);
         if (ready > 0) {
-            handle_readable();  // POLLIN, or POLLHUP / POLLERR: recv() reports which
+            handle_readable();
         } else if (ready < 0) {
             const int err = errno;  // saved before anything else can overwrite it
             if (err != EINTR) {
                 fail("ppoll failed", std::strerror(err));
             }
         }
-        // ready == 0: timed out; the caller checks the time.
     }
 
     /// @brief replay_rows()' wait hook: handles server messages until @p due.
@@ -131,7 +130,7 @@ private:
                 return;
             }
             if (!*next) {
-                return;  // drained; anything left is a partial frame
+                return;
             }
 
             switch (m_on_message(**next)) {
@@ -139,7 +138,7 @@ private:
                     break;
                 case Reaction::Stop:
                     m_server_done = true;
-                    return;  // ignore anything after CLOSE
+                    return;
                 case Reaction::Reject:
                     fail("bad message from server",
                          describe(ReplaySessionError{UnexpectedMessage{type_of(**next)}}));

@@ -1,4 +1,3 @@
-// Order entry client: replays Trade rows on the file's schedule.
 #include "oe_client.hpp"
 #include "replay_client.hpp"
 

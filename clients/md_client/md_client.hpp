@@ -55,8 +55,6 @@ struct MdClient {
             return 0;
         }
 
-        // Market data receives only session control. CLOSE ends the session; HALT and OPEN are
-        // noted; anything else (a NewOrder, a Heartbeat) is meant for order entry: an error.
         const std::string_view name = ctx.name;
         ServerListener listener{*session, name, [name](const Inbound& inbound) {
                                     const auto* control =
@@ -77,8 +75,6 @@ struct MdClient {
             [&](const codec::Quote& quote) {
                 if (auto sent = session->send(quote); !sent) {
                     if (server_hung_up(sent.error())) {
-                        // The server closed without a CLOSE we saw (killed, or it ended the
-                        // session): a normal end for a client that only sends.
                         std::println(stderr, "{}: server closed the connection", name);
                         listener.server_ended();
                     } else {
@@ -90,7 +86,7 @@ struct MdClient {
             },
             [&](std::chrono::steady_clock::time_point due) { return listener.wait_until(due); });
 
-        const int replay_status = report_replay(ctx.name, result);  // stats, and any CSV error
+        const int replay_status = report_replay(ctx.name, result);
         return listener.failed() ? 1 : replay_status;
     }
 };

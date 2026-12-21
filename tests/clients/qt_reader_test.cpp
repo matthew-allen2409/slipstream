@@ -19,7 +19,6 @@
 #include "core/symbol.hpp"
 #include "support/temp_csv.hpp"
 
-// gtest printers so failures show field values instead of byte dumps.
 namespace slipstream::codec {
 /// @brief Prints a Quote's fields in gtest failure messages. Found by ADL.
 void PrintTo(const Quote& q, std::ostream* os) {
@@ -49,10 +48,6 @@ using slipstream::replay::parse_row;
 using slipstream::replay::QTReader;
 using slipstream::replay::Row;
 using slipstream::test::TempCsv;
-
-// ---------------------------------------------------------------------------------------------
-// Helpers
-// ---------------------------------------------------------------------------------------------
 
 /// @brief Field storage for building a CsvRecord by hand.
 using Fields = std::array<std::string_view, kColumns>;
@@ -153,10 +148,6 @@ std::string lines(std::initializer_list<std::string_view> ls) {
     return out;
 }
 
-// ---------------------------------------------------------------------------------------------
-// parse_row: happy paths
-// ---------------------------------------------------------------------------------------------
-
 TEST(ParseRow, Quote) {
     const auto row = parse(quote_fields());
     ASSERT_TRUE(row.has_value()) << to_string(row.error().kind);
@@ -192,7 +183,6 @@ TEST(ParseRow, Aggressor) {
 }
 
 TEST(ParseRow, QuoteIgnoresTradeColumns) {
-    // Decision encoded here: unused columns are not required to be empty.
     Fields f = quote_fields();
     set(f, Column::Price, "junk");
     set(f, Column::Qty, "junk");
@@ -213,16 +203,12 @@ TEST(ParseRow, TradeIgnoresQuoteColumns) {
     EXPECT_EQ(std::get<Trade>(*row), first_file_trade());
 }
 
-// One-sided quotes. The spec expresses an empty side as qty 0 with a price still present (any
-// value, including 0), not as blank fields. QandT.csv never does this, so only these tests cover
-// it.
-
 TEST(ParseRow, QuoteWithZeroBidQtyIsOneSided) {
     const auto row = parse(quote_fields("09:30:00.003", "SYNTH3", "87.37", "0", "87.49", "50"));
     ASSERT_TRUE(row.has_value()) << to_string(row.error().kind);
     const auto& q = std::get<Quote>(*row);
     EXPECT_EQ(q.bid_qty, 0u);
-    EXPECT_EQ(q.bid_px, Price::from_raw(873'700));  // Price is kept even though the side is empty.
+    EXPECT_EQ(q.bid_px, Price::from_raw(873'700));
     EXPECT_EQ(q.ask_qty, 50u);
     EXPECT_EQ(q.ask_px, Price::from_raw(874'900));
 }
@@ -237,7 +223,6 @@ TEST(ParseRow, QuoteWithZeroAskQtyIsOneSided) {
 }
 
 TEST(ParseRow, QuoteWithZeroPriceAndQtyOnOneSide) {
-    // "Some firms also just zero out the bid price too": a 0 price is valid.
     const auto row = parse(quote_fields("09:30:00.003", "SYNTH3", "0", "0", "87.49", "50"));
     ASSERT_TRUE(row.has_value()) << to_string(row.error().kind);
     const auto& q = std::get<Quote>(*row);
@@ -246,7 +231,6 @@ TEST(ParseRow, QuoteWithZeroPriceAndQtyOnOneSide) {
 }
 
 TEST(ParseRow, QuoteWithBothSidesZeroed) {
-    // Decision encoded here: both sides cancelled is still a valid quote, not an error.
     const auto row = parse(quote_fields("09:30:00.003", "SYNTH3", "0", "0", "0", "0"));
     ASSERT_TRUE(row.has_value()) << to_string(row.error().kind);
     const auto& q = std::get<Quote>(*row);
@@ -274,10 +258,6 @@ TEST(ParseRow, SymbolOfExactlyTwelveChars) {
     EXPECT_EQ(std::get<Quote>(*row).symbol, sym("ABCDEFGHIJKL"));
 }
 
-// ---------------------------------------------------------------------------------------------
-// parse_row: timestamps
-// ---------------------------------------------------------------------------------------------
-
 /// @brief One valid-timestamp case: field text and the nanoseconds it must parse to.
 struct TimestampCase {
     std::string_view text;  ///< The Timestamp field.
@@ -299,13 +279,11 @@ TEST_P(ParseRowTimestampValid, ParsesToNanoseconds) {
 
 INSTANTIATE_TEST_SUITE_P(Cases, ParseRowTimestampValid,
                          ::testing::Values(
-                             // HH:MM:SS.mmm
                              TimestampCase{"00:00:00.000", 0},
                              TimestampCase{"00:00:00.001", kNsPerMs},
                              TimestampCase{"09:30:00.003", hms(9, 30, 0, 3)},
                              TimestampCase{"12:34:56.789", hms(12, 34, 56, 789)},
                              TimestampCase{"23:59:59.999", hms(23, 59, 59, 999)},
-                             // Plain nanoseconds
                              TimestampCase{"0", 0},
                              TimestampCase{"34200003000000", hms(9, 30, 0, 3)},
                              TimestampCase{"18446744073709551615", 18'446'744'073'709'551'615u}));
@@ -320,30 +298,13 @@ TEST_P(ParseRowTimestampInvalid, IsBadTimestamp) {
 }
 
 INSTANTIATE_TEST_SUITE_P(Cases, ParseRowTimestampInvalid,
-                         ::testing::Values("",
-                                           // Shape
-                                           "9:30:00.003",    // 1-digit hour
-                                           "09:30:00.03",    // 2 ms digits
-                                           "09:30:00.0030",  // 4 ms digits
-                                           "09:30:00",       // no ms
-                                           "09:30:00.",      // empty ms
-                                           "09:30",          // no seconds
-                                           "09-30-00.003",   // wrong separators
-                                           "09:30:00:003",   // ':' instead of '.'
-                                           " 9:30:00.003",   // leading space
-                                           "09:30:00.003 ",  // trailing space
-                                           "+9:30:00.003",   // sign
-                                           "0a:30:00.003",   // non-digit
-                                           "09:30:00.00a",   // non-digit in ms
-                                           // Ranges
+                         ::testing::Values("", "9:30:00.003", "09:30:00.03", "09:30:00.0030",
+                                           "09:30:00", "09:30:00.", "09:30", "09-30-00.003",
+                                           "09:30:00:003", " 9:30:00.003", "09:30:00.003 ",
+                                           "+9:30:00.003", "0a:30:00.003", "09:30:00.00a",
                                            "24:00:00.000", "99:00:00.000", "09:60:00.000",
-                                           "09:30:60.000",
-                                           // Plain nanoseconds
-                                           "-1", "12abc", "1e9", "1.5", "18446744073709551616"));
-
-// ---------------------------------------------------------------------------------------------
-// parse_row: field errors
-// ---------------------------------------------------------------------------------------------
+                                           "09:30:60.000", "-1", "12abc", "1e9", "1.5",
+                                           "18446744073709551616"));
 
 /// @brief One bad-field case: put `value` in `column` of an otherwise valid row.
 struct FieldErrorCase {
@@ -371,30 +332,25 @@ TEST_P(ParseRowQuoteFieldError, IsReported) {
 
 INSTANTIATE_TEST_SUITE_P(
     Cases, ParseRowQuoteFieldError,
-    ::testing::Values(
-        // Row type
-        FieldErrorCase{Column::Type, "", CsvErrorKind::UnknownRowType},
-        FieldErrorCase{Column::Type, "q", CsvErrorKind::UnknownRowType},
-        FieldErrorCase{Column::Type, "X", CsvErrorKind::UnknownRowType},
-        FieldErrorCase{Column::Type, "QT", CsvErrorKind::UnknownRowType},
-        FieldErrorCase{Column::Type, " Q", CsvErrorKind::UnknownRowType},
-        // Symbol
-        FieldErrorCase{Column::Symbol, "", CsvErrorKind::BadSymbol},
-        FieldErrorCase{Column::Symbol, "ABCDEFGHIJKLM", CsvErrorKind::BadSymbol},  // 13 chars
-        // Prices
-        FieldErrorCase{Column::BidPrice, "", CsvErrorKind::BadPrice},
-        FieldErrorCase{Column::BidPrice, "abc", CsvErrorKind::BadPrice},
-        FieldErrorCase{Column::BidPrice, "87.37001", CsvErrorKind::BadPrice},  // 5 decimals
-        FieldErrorCase{Column::BidPrice, "8.7.3", CsvErrorKind::BadPrice},
-        FieldErrorCase{Column::AskPrice, "", CsvErrorKind::BadPrice},
-        FieldErrorCase{Column::AskPrice, "87,49", CsvErrorKind::BadPrice},
-        // Quantities
-        FieldErrorCase{Column::BidQty, "", CsvErrorKind::BadQty},
-        FieldErrorCase{Column::BidQty, "-1", CsvErrorKind::BadQty},
-        FieldErrorCase{Column::BidQty, "1.5", CsvErrorKind::BadQty},
-        FieldErrorCase{Column::BidQty, "abc", CsvErrorKind::BadQty},
-        FieldErrorCase{Column::AskQty, "", CsvErrorKind::BadQty},
-        FieldErrorCase{Column::AskQty, "4294967296", CsvErrorKind::BadQty}));  // uint32 max + 1
+    ::testing::Values(FieldErrorCase{Column::Type, "", CsvErrorKind::UnknownRowType},
+                      FieldErrorCase{Column::Type, "q", CsvErrorKind::UnknownRowType},
+                      FieldErrorCase{Column::Type, "X", CsvErrorKind::UnknownRowType},
+                      FieldErrorCase{Column::Type, "QT", CsvErrorKind::UnknownRowType},
+                      FieldErrorCase{Column::Type, " Q", CsvErrorKind::UnknownRowType},
+                      FieldErrorCase{Column::Symbol, "", CsvErrorKind::BadSymbol},
+                      FieldErrorCase{Column::Symbol, "ABCDEFGHIJKLM", CsvErrorKind::BadSymbol},
+                      FieldErrorCase{Column::BidPrice, "", CsvErrorKind::BadPrice},
+                      FieldErrorCase{Column::BidPrice, "abc", CsvErrorKind::BadPrice},
+                      FieldErrorCase{Column::BidPrice, "87.37001", CsvErrorKind::BadPrice},
+                      FieldErrorCase{Column::BidPrice, "8.7.3", CsvErrorKind::BadPrice},
+                      FieldErrorCase{Column::AskPrice, "", CsvErrorKind::BadPrice},
+                      FieldErrorCase{Column::AskPrice, "87,49", CsvErrorKind::BadPrice},
+                      FieldErrorCase{Column::BidQty, "", CsvErrorKind::BadQty},
+                      FieldErrorCase{Column::BidQty, "-1", CsvErrorKind::BadQty},
+                      FieldErrorCase{Column::BidQty, "1.5", CsvErrorKind::BadQty},
+                      FieldErrorCase{Column::BidQty, "abc", CsvErrorKind::BadQty},
+                      FieldErrorCase{Column::AskQty, "", CsvErrorKind::BadQty},
+                      FieldErrorCase{Column::AskQty, "4294967296", CsvErrorKind::BadQty}));
 
 class ParseRowTradeFieldError : public ::testing::TestWithParam<FieldErrorCase> {};
 
@@ -423,20 +379,12 @@ INSTANTIATE_TEST_SUITE_P(
                       FieldErrorCase{Column::Aggressor, "BS", CsvErrorKind::BadAggressor},
                       FieldErrorCase{Column::Aggressor, " B", CsvErrorKind::BadAggressor}));
 
-// ---------------------------------------------------------------------------------------------
-// QTReader: open
-// ---------------------------------------------------------------------------------------------
-
 TEST(QTReaderOpen, MissingFileIsFileOpenError) {
     auto reader = QTReader::open("/nonexistent/slipstream/definitely_missing.csv");
     ASSERT_FALSE(reader.has_value());
     EXPECT_EQ(reader.error().kind, CsvErrorKind::FileOpenError);
     EXPECT_EQ(reader.error().line, 0u);
 }
-
-// ---------------------------------------------------------------------------------------------
-// QTReader: header
-// ---------------------------------------------------------------------------------------------
 
 /// @brief A valid quote line, without a newline.
 constexpr std::string_view kQuoteLine = "09:30:00.003,Q,SYNTH3,87.37,55,87.49,50,,,";
@@ -511,8 +459,6 @@ TEST(QTReaderHeader, RepeatedHeaderIsBadHeader) {
 class QTReaderHeaderMismatch : public ::testing::TestWithParam<std::string_view> {};
 
 TEST_P(QTReaderHeaderMismatch, IsBadHeader) {
-    // Decision encoded here: a record whose first field is "Timestamp" is a header attempt.
-    // It must be the first record and match exactly; anything else is BadHeader.
     TempCsv csv{lines({"# comment", GetParam(), kQuoteLine})};
     auto reader = QTReader::open(csv.path());
     ASSERT_TRUE(reader.has_value());
@@ -531,12 +477,7 @@ INSTANTIATE_TEST_SUITE_P(
                       "Timestamp,type,symbol,bidprice,bidqty,askprice,askqty,price,qty,aggressor",
                       "Timestamp,Type,Symbol,BidPrice,BidQty,AskPrice,AskQty,Price,Qty,"));
 
-// ---------------------------------------------------------------------------------------------
-// QTReader: timestamp ordering
-// ---------------------------------------------------------------------------------------------
-
 TEST(QTReaderOrdering, EqualTimestampsAreAllowed) {
-    // Same-millisecond rows are intentional in the file.
     TempCsv csv{
         lines({"09:30:00.003,Q,SYNTH3,87.37,55,87.49,50,,,", "09:30:00.003,T,SYNTH3,,,,,87.40,10,S",
                "09:30:00.003,Q,SYNTH1,101.25,100,101.26,100,,,"})};
@@ -572,7 +513,6 @@ TEST(QTReaderOrdering, BackwardsTimestampIsAnError) {
 }
 
 TEST(QTReaderOrdering, FormatsMayBeMixedAndAreComparedAsNanoseconds) {
-    // Decision encoded here: a file may mix HH:MM:SS.mmm and plain-nanosecond timestamps.
     TempCsv csv{lines({"34200003000000,Q,SYNTH3,87.37,55,87.49,50,,,",     // 09:30:00.003
                        "09:30:00.003,T,SYNTH3,,,,,87.40,10,S",             // equal: fine
                        "34200002999999,Q,SYNTH3,87.37,55,87.49,50,,,"})};  // 1 ns earlier
@@ -585,10 +525,6 @@ TEST(QTReaderOrdering, FormatsMayBeMixedAndAreComparedAsNanoseconds) {
     EXPECT_EQ(result.error->kind, CsvErrorKind::TimestampWentBackwards);
     EXPECT_EQ(result.error->line, 3u);
 }
-
-// ---------------------------------------------------------------------------------------------
-// QTReader: errors, EOF, ids
-// ---------------------------------------------------------------------------------------------
 
 TEST(QTReaderErrors, ParseErrorCarriesFileLineNumber) {
     TempCsv csv{
@@ -671,8 +607,6 @@ TEST(QTReaderEof, EofIsRepeatable) {
 }
 
 TEST(QTReaderIds, TradeIdIsThePhysicalLineNumber) {
-    // The quote shares the trades' timestamp: kQuoteLine is earlier than kTradeLine, so using it
-    // here would (correctly) be TimestampWentBackwards.
     TempCsv csv{lines({"# comment", kHeader, "", kTradeLine,
                        "09:30:00.190,Q,SYNTH3,87.37,55,87.49,50,,,", kTradeLine})};
     auto reader = QTReader::open(csv.path());
@@ -685,10 +619,6 @@ TEST(QTReaderIds, TradeIdIsThePhysicalLineNumber) {
     EXPECT_EQ(std::get<Trade>(result.rows[0]).id, 4);
     EXPECT_EQ(std::get<Trade>(result.rows[2]).id, 6);
 }
-
-// ---------------------------------------------------------------------------------------------
-// The real replay file (ticket 8 "done when")
-// ---------------------------------------------------------------------------------------------
 
 TEST(QTReaderRealFile, ReadsQandT) {
     auto reader = QTReader::open(SLIPSTREAM_DATA_DIR "/QandT.csv");
@@ -725,9 +655,8 @@ TEST(QTReaderRealFile, ReadsQandT) {
                                                               {"SYNTH4", 2'500},
                                                               {"SYNTH5", 1'000}}));
 
-    // Spot checks: first quote, first trade, last row.
     EXPECT_EQ(std::get<Quote>(result.rows[0]), first_file_quote());
-    EXPECT_EQ(std::get<Trade>(result.rows[3]), first_file_trade());  // line 25 = 4th data row
+    EXPECT_EQ(std::get<Trade>(result.rows[3]), first_file_trade());
     EXPECT_EQ(std::get<Trade>(result.rows.back()), (Trade{.symbol = sym("SYNTH3"),
                                                           .ts_ns = hms(10, 30, 56, 755),
                                                           .qty = 22,

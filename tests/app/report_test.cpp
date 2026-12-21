@@ -61,7 +61,6 @@ protected:
 };
 
 TEST_F(Report, FullLayout) {
-    // The spec's worked example: VWAP 22.2231.
     ASSERT_TRUE(engine.on_message(quote("SYNTH1", 1 * kSec, 200, 200'000, 300, 210'000)));
     ASSERT_TRUE(engine.on_message(quote("SYNTH1", 2 * kSec, 250, 220'000, 400, 250'000)));
     ASSERT_TRUE(engine.on_message(quote("SYNTH2", 2 * kSec, 1, 1, 1, 1)));
@@ -114,7 +113,6 @@ TEST_F(Report, OrderEntryEndedAbnormally) {
 }
 
 TEST_F(Report, MarketDataFinishedFirst) {
-    // The usual end of a replay: MD runs out of quotes, OE keeps going until its last trade.
     const SessionEnd end{.md = Ended{.reason = "a", .clean = true},
                          .oe = Ended{.reason = "b", .clean = true}};
     EXPECT_NE(format_report(engine, end).find("ended by            order entry (b), after market "

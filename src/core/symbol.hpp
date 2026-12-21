@@ -76,7 +76,6 @@ private:
     Storage m_bytes{};  ///< Canonical NUL-padded bytes.
 };
 
-// The codec copies a Symbol's bytes to the wire directly.
 static_assert(sizeof(Symbol) == Symbol::kSize);
 
 }  // namespace slipstream::core

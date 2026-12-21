@@ -24,32 +24,30 @@ inline constexpr std::uint8_t kProtocolVersion = 1;
 
 /// @brief The header's msg_type byte.
 enum class MsgType : std::uint8_t {
-    // GCMD/1
     Quote = 1,
     Trade = 2,
     Heartbeat = 3,
     SessionControl = 4,
-    // GCOE/1
     NewOrder = 10,
     ExecReport = 11,
 };
 
 /// @brief Frame header byte offsets: precedes every message. body_len excludes the header.
 namespace header {
-inline constexpr std::size_t body_len = 0;  // uint16
-inline constexpr std::size_t msg_type = 2;  // uint8
-inline constexpr std::size_t version = 3;   // uint8
+inline constexpr std::size_t body_len = 0;  ///< uint16
+inline constexpr std::size_t msg_type = 2;  ///< uint8
+inline constexpr std::size_t version = 3;   ///< uint8
 inline constexpr std::size_t kSize = 4;
 }  // namespace header
 
 /// @brief Quote body byte offsets.
 namespace quote {
-inline constexpr std::size_t symbol = 0;    // char[12]
-inline constexpr std::size_t ts_ns = 12;    // uint64
-inline constexpr std::size_t bid_qty = 20;  // uint32
-inline constexpr std::size_t bid_px = 24;   // int64
-inline constexpr std::size_t ask_qty = 32;  // uint32
-inline constexpr std::size_t ask_px = 36;   // int64
+inline constexpr std::size_t symbol = 0;    ///< char[12]
+inline constexpr std::size_t ts_ns = 12;    ///< uint64
+inline constexpr std::size_t bid_qty = 20;  ///< uint32
+inline constexpr std::size_t bid_px = 24;   ///< int64
+inline constexpr std::size_t ask_qty = 32;  ///< uint32
+inline constexpr std::size_t ask_px = 36;   ///< int64
 inline constexpr std::size_t kSize = 44;
 static_assert(ts_ns == symbol + core::Symbol::kSize);
 static_assert(ask_px + sizeof(std::int64_t) == kSize);
@@ -57,12 +55,12 @@ static_assert(ask_px + sizeof(std::int64_t) == kSize);
 
 /// @brief Trade body byte offsets.
 namespace trade {
-inline constexpr std::size_t symbol = 0;      // char[12]
-inline constexpr std::size_t ts_ns = 12;      // uint64
-inline constexpr std::size_t qty = 20;        // uint32
-inline constexpr std::size_t px = 24;         // int64
-inline constexpr std::size_t aggressor = 32;  // char: 'B', 'S'
-inline constexpr std::size_t id = 33;         // int64
+inline constexpr std::size_t symbol = 0;      ///< char[12]
+inline constexpr std::size_t ts_ns = 12;      ///< uint64
+inline constexpr std::size_t qty = 20;        ///< uint32
+inline constexpr std::size_t px = 24;         ///< int64
+inline constexpr std::size_t aggressor = 32;  ///< char: 'B', 'S'
+inline constexpr std::size_t id = 33;         ///< int64
 inline constexpr std::size_t kSize = 41;
 static_assert(ts_ns == symbol + core::Symbol::kSize);
 static_assert(id + sizeof(std::int64_t) == kSize);
@@ -70,29 +68,29 @@ static_assert(id + sizeof(std::int64_t) == kSize);
 
 /// @brief Heartbeat body byte offsets.
 namespace heartbeat {
-inline constexpr std::size_t ts_ns = 0;  // uint64
+inline constexpr std::size_t ts_ns = 0;  ///< uint64
 inline constexpr std::size_t kSize = 8;
 static_assert(ts_ns + sizeof(std::uint64_t) == kSize);
 }  // namespace heartbeat
 
 /// @brief SessionControl body byte offsets.
 namespace session_control {
-inline constexpr std::size_t ts_ns = 0;  // uint64
-inline constexpr std::size_t state = 8;  // uint8: 0=OPEN, 1=HALT, 2=CLOSE
+inline constexpr std::size_t ts_ns = 0;  ///< uint64
+inline constexpr std::size_t state = 8;  ///< uint8: 0=OPEN, 1=HALT, 2=CLOSE
 inline constexpr std::size_t kSize = 9;
 static_assert(state + sizeof(std::uint8_t) == kSize);
 }  // namespace session_control
 
 /// @brief NewOrder body byte offsets.
 namespace new_order {
-inline constexpr std::size_t client_order_id = 0;  // uint64
-inline constexpr std::size_t symbol = 8;           // char[12]
-inline constexpr std::size_t status = 20;          // char: 'A' / 'R'
-inline constexpr std::size_t ts_ns = 21;           // uint64
-inline constexpr std::size_t trade_id = 29;        // int64
-inline constexpr std::size_t side = 37;            // char: 'B' / 'S'
-inline constexpr std::size_t qty = 38;             // uint32
-inline constexpr std::size_t limit_px = 42;        // int64
+inline constexpr std::size_t client_order_id = 0;  ///< uint64
+inline constexpr std::size_t symbol = 8;           ///< char[12]
+inline constexpr std::size_t status = 20;          ///< char: 'A' / 'R'
+inline constexpr std::size_t ts_ns = 21;           ///< uint64
+inline constexpr std::size_t trade_id = 29;        ///< int64
+inline constexpr std::size_t side = 37;            ///< char: 'B' / 'S'
+inline constexpr std::size_t qty = 38;             ///< uint32
+inline constexpr std::size_t limit_px = 42;        ///< int64
 inline constexpr std::size_t kSize = 50;
 static_assert(status == symbol + core::Symbol::kSize);
 static_assert(limit_px + sizeof(std::int64_t) == kSize);
@@ -100,12 +98,12 @@ static_assert(limit_px + sizeof(std::int64_t) == kSize);
 
 /// @brief ExecReport body byte offsets.
 namespace exec_report {
-inline constexpr std::size_t client_order_id = 0;  // uint64
-inline constexpr std::size_t ts_ns = 8;            // uint64
-inline constexpr std::size_t status = 16;          // uint8
-inline constexpr std::size_t filled_qty = 17;      // uint32
-inline constexpr std::size_t avg_px = 21;          // int64
-inline constexpr std::size_t reason_code = 29;     // uint8
+inline constexpr std::size_t client_order_id = 0;  ///< uint64
+inline constexpr std::size_t ts_ns = 8;            ///< uint64
+inline constexpr std::size_t status = 16;          ///< uint8
+inline constexpr std::size_t filled_qty = 17;      ///< uint32
+inline constexpr std::size_t avg_px = 21;          ///< int64
+inline constexpr std::size_t reason_code = 29;     ///< uint8
 inline constexpr std::size_t kSize = 30;
 static_assert(reason_code + sizeof(std::uint8_t) == kSize);
 }  // namespace exec_report

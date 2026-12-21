@@ -1,26 +1,27 @@
-// test_sink: a stand-in for slipstream's server side, for end-to-end client tests.
-//
-// Listens on 127.0.0.1 (an OS-chosen port, written to --port-file), accepts one client, stays
-// silent for --open-delay-ms, then sends SessionControl{OPEN}. It then prints every frame the
-// client sends, one per line in codec/format.hpp's format, until the client closes.
-//
-// Options for bidirectional (oe_client) tests:
-//   --reply none|immediate|after-eof
-//       Answer each Trade with a canned NewOrder: straight away, or held back until the client's
-//       FIN (which only reaches the client if it half-closes and keeps reading). Default none.
-//   --close-after N       Send SessionControl{CLOSE} after the Nth client frame, then keep reading.
-//   --disconnect-after N  Close the connection after the Nth client frame.
-//   --close-at-eof        Send SessionControl{CLOSE} once the client has finished sending.
-//
-// Options for either client:
-//   --halt-after N        Send SessionControl{HALT} after the Nth client frame, then keep reading.
-//   --close-before-open   Send SessionControl{CLOSE} instead of OPEN: the session ends before it
-//                         starts. The client must then close without sending anything.
-//
-// It fails (exit 1) if the client sends anything before OPEN, sends an invalid frame, or closes
-// mid-frame. On stderr it reports `last_frame_ms=N`: when the last frame arrived, in
-// milliseconds after OPEN was sent. A test can use that to check the client's clock started at
-// OPEN rather than at connect.
+/// @file
+/// test_sink: a stand-in for slipstream's server side, for end-to-end client tests.
+///
+/// Listens on 127.0.0.1 (an OS-chosen port, written to --port-file), accepts one client, stays
+/// silent for --open-delay-ms, then sends SessionControl{OPEN}. It then prints every frame the
+/// client sends, one per line in codec/format.hpp's format, until the client closes.
+///
+/// Options for bidirectional (oe_client) tests:
+///   --reply none|immediate|after-eof
+///       Answer each Trade with a canned NewOrder: straight away, or held back until the client's
+///       FIN (which only reaches the client if it half-closes and keeps reading). Default none.
+///   --close-after N       Send SessionControl{CLOSE} after the Nth client frame, then read on.
+///   --disconnect-after N  Close the connection after the Nth client frame.
+///   --close-at-eof        Send SessionControl{CLOSE} once the client has finished sending.
+///
+/// Options for either client:
+///   --halt-after N        Send SessionControl{HALT} after the Nth client frame, then keep reading.
+///   --close-before-open   Send SessionControl{CLOSE} instead of OPEN: the session ends before it
+///                         starts. The client must then close without sending anything.
+///
+/// It fails (exit 1) if the client sends anything before OPEN, sends an invalid frame, or closes
+/// mid-frame. On stderr it reports `last_frame_ms=N`: when the last frame arrived, in
+/// milliseconds after OPEN was sent. A test can use that to check the client's clock started at
+/// OPEN rather than at connect.
 
 #include <poll.h>
 
@@ -61,10 +62,10 @@ struct Options {
     std::string port_file;
     int open_delay_ms = 300;
     Reply reply = Reply::None;
-    std::size_t close_after = 0;       // 0: never
-    std::size_t disconnect_after = 0;  // 0: never
+    std::size_t close_after = 0;
+    std::size_t disconnect_after = 0;
     bool close_at_eof = false;
-    std::size_t halt_after = 0;  // 0: never
+    std::size_t halt_after = 0;
     bool close_before_open = false;
 };
 
@@ -217,13 +218,11 @@ int main(int argc, char** argv) {
         fail("accept failed");
     }
 
-    // The client must stay silent until OPEN.
     if (readable_within(client->native_handle(), opts.open_delay_ms)) {
         fail("client sent data (or closed) before OPEN");
     }
 
     if (opts.close_before_open) {
-        // The session ends before it starts: the client must close without sending a frame.
         send_state(*client, codec::SessionState::Close);
         codec::FrameParser parser;
         auto n = client->recv_some(parser.writable());
@@ -245,7 +244,7 @@ int main(int argc, char** argv) {
 
     std::size_t frames = 0;
     std::uint64_t next_order_id = 1;
-    std::vector<codec::NewOrder> held_back;  // --reply after-eof
+    std::vector<codec::NewOrder> held_back;
 
     codec::FrameParser parser;
     for (;;) {
@@ -287,7 +286,7 @@ int main(int argc, char** argv) {
             if (frames == opts.disconnect_after) {
                 std::fflush(stdout);
                 report_timing();
-                return 0;  // closes the connection
+                return 0;
             }
         }
     }
@@ -296,7 +295,6 @@ int main(int argc, char** argv) {
         fail("client closed in the middle of a frame");
     }
 
-    // The client has finished sending. If it half-closed, it is still reading.
     for (const auto& order : held_back) {
         send_msg(*client, order);
     }
