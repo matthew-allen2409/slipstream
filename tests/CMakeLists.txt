@@ -36,6 +36,7 @@ add_executable(slipstream_tests
     net/fd_test.cpp
     net/format_test.cpp
     net/tcp_test.cpp
+    perf/latency_recorder_test.cpp
     support/alloc_guard_test.cpp)
 
 target_link_libraries(slipstream_tests PRIVATE

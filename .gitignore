@@ -7,3 +7,6 @@ compile_commands.json
 CMakeUserPresets.json
 perf.data*
 *.svg.tmp
+
+# run_bench.sh output
+bench/results/

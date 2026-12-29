@@ -5,6 +5,7 @@
 #include <array>
 #include <cerrno>
 #include <chrono>
+#include <cstddef>
 #include <cstdint>
 #include <cstdio>
 #include <expected>
@@ -25,10 +26,15 @@
 #include "net/connection.hpp"
 #include "net/format.hpp"
 #include "net/tcp.hpp"
+#include "perf/latency_recorder.hpp"
 
 namespace slipstream::app {
 
 namespace {
+
+/// Room for this many tick-to-order samples (8 MiB), reserved before the session starts so
+/// recording never allocates. Orders beyond it are counted as dropped in the report.
+constexpr std::size_t kMaxLatencySamples = std::size_t{1} << 20;
 
 /// Accepts one pending connection on @p listener into @p slot, or refuses it if @p slot is
 /// already taken. Returns false on a fatal accept error (already reported).
@@ -55,9 +61,10 @@ bool accept_into(net::TcpListener& listener, std::optional<net::TcpStream>& slot
 /// Sends OPEN to both clients, then runs the session until either ends it. The connections
 /// close when this returns, before the caller prints the report.
 std::expected<SessionEnd, std::string> serve_session(engine::Engine& engine, net::Connection md,
-                                                     net::Connection oe, const Config& config) {
-    Session session{engine, std::move(md), std::move(oe), config.verbose,
-                    config.heartbeat_interval};
+                                                     net::Connection oe, const Config& config,
+                                                     perf::LatencyRecorder& latency) {
+    Session session{engine, std::move(md), std::move(oe), config.verbose, config.heartbeat_interval,
+                    latency};
 
     const auto since_epoch = std::chrono::system_clock::now().time_since_epoch();
     const codec::SessionControl open{
@@ -124,14 +131,15 @@ int run_server(const Config& config) {
         }
     }
 
+    perf::LatencyRecorder latency{kMaxLatencySamples};
     const auto end = serve_session(engine, net::Connection{std::move(*md_stream)},
-                                   net::Connection{std::move(*oe_stream)}, config);
+                                   net::Connection{std::move(*oe_stream)}, config, latency);
     if (!end) {
         std::println(stderr, "slipstream: {}", end.error());
         return 1;
     }
 
-    std::print("{}", format_report(engine, *end));
+    std::print("{}", format_report(engine, *end, perf::summarize(latency)));
     return end->clean() ? 0 : 1;
 }
 

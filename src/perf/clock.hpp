@@ -3,19 +3,21 @@
 /// @file
 /// @brief Low-overhead monotonic clock.
 
+#include <chrono>
 #include <cstdint>
-#include <ctime>
 
 namespace slipstream::perf {
 
-/// @brief Monotonic nanoseconds via the vDSO (no syscall, about 20 ns).
+/// @brief Monotonic nanoseconds, for tick-to-order timing.
 ///
-/// Used for tick-to-order timing.
+/// std::chrono::steady_clock is clock_gettime(CLOCK_MONOTONIC) on Linux (libstdc++ and libc++),
+/// which the vDSO serves without a syscall: about 10 ns a call (bench: BM_NowNs). rdtsc would be
+/// a few ns cheaper but needs calibrating to nanoseconds and an invariant TSC, which is not worth it for
+/// latencies measured in microseconds.
 [[nodiscard]] inline std::uint64_t now_ns() noexcept {
-    timespec ts{};
-    ::clock_gettime(CLOCK_MONOTONIC, &ts);
-    return static_cast<std::uint64_t>(ts.tv_sec) * 1'000'000'000ULL +
-           static_cast<std::uint64_t>(ts.tv_nsec);
+    return static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(
+                                          std::chrono::steady_clock::now().time_since_epoch())
+                                          .count());
 }
 
 }  // namespace slipstream::perf

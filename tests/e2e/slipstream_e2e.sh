@@ -12,7 +12,8 @@
 #   5. every --symbol trade was answered with exactly one NewOrder (M3 ticket 6): the OE client
 #      printed one per --symbol trade slipstream consumed, none for other symbols, with order IDs 1, 2, 3, ... in
 #      order, each matching slipstream's own --verbose decision line;
-#   6. no heartbeat: the OE client is never silent for 5 s.
+#   6. no heartbeat: the OE client is never silent for 5 s;
+#   7. the report has tick-to-order p50/p99/p99.9 lines and one latency sample per NewOrder.
 #
 # Usage: tests/e2e/slipstream_e2e.sh [BUILD_DIR]
 #   BUILD_DIR defaults to build/debug. Build it first: cmake --build --preset debug
@@ -99,6 +100,10 @@ grep -q "Rows read: $rows" "$work/oe.err" || fail "oe_client did not replay all 
 # 4. The report.
 grep -qx '=== SLIPSTREAM EXECUTION REPORT ===' "$work/slipstream.out" || fail "no report printed"
 grep -q '^rolling VWAP  ' "$work/slipstream.out" || fail "report has no rolling VWAP line"
+for p in p50 p99 p99.9; do
+    grep -Eq "^tick-to-order $p +[0-9]+\.[0-9] us$" "$work/slipstream.out" ||
+        fail "report has no tick-to-order $p line"
+done
 
 # 5. One NewOrder per --symbol trade slipstream consumed, received by the OE client. Counted from
 #    the report, not the fixture: the session ends when the first client finishes (Assumption
@@ -108,6 +113,9 @@ trades="$(sed -n 's/^trades  *\([0-9]*\) consumed.*/\1/p' "$work/slipstream.out"
 grep '^NewOrder{' "$work/oe.out" >"$work/orders" || true
 [[ "$(wc -l <"$work/orders")" -eq "$trades" ]] ||
     fail "expected $trades NewOrders (one per $symbol trade consumed), oe_client printed $(wc -l <"$work/orders")"
+# One tick-to-order sample per NewOrder.
+grep -qx "latency samples  *$trades" "$work/slipstream.out" ||
+    fail "report should show $trades latency samples (one per NewOrder)"
 grep -v "^NewOrder{id=[0-9]* $symbol " "$work/orders" >"$work/other" &&
     fail "NewOrder for a symbol other than $symbol: $(head -1 "$work/other")"
 sed 's/^NewOrder{id=\([0-9]*\) .*/\1/' "$work/orders" >"$work/ids"

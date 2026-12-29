@@ -23,8 +23,8 @@ tested directly without sockets. The hot path is designed to be allocation-free 
 Two replay clients are included that stream a CSV of quotes and trades into the engine over the
 wire protocol, preserving the original inter-message timing.
 
-> **Status:** early development. The project scaffold, core types and wire codec are in place;
-> the engine logic, server event loop and benchmarks are in progress.
+> **Status:** the wire codec, decision engine and server (M1–M3) and the tick-to-order
+> benchmarks (M4) are in place; the transport swap (M4, optional) is next.
 
 ## Code layout
 
@@ -35,14 +35,14 @@ slipstream/
 │   ├── codec/     Wire-format offsets, decoded message types, FrameParser
 │   ├── engine/    Engine, Decision / RejectReason (does not depend on net)
 │   ├── net/       RAII file descriptors, NetError, feed transport interface
-│   ├── perf/      Monotonic clock and LatencyRecorder
+│   ├── perf/      Monotonic clock, LatencyRecorder and percentile summary
 │   └── app/       Command-line parsing and main()
 ├── clients/
 │   ├── common/    Shared CSV replay logic
 │   ├── md_client/ Market-data replay client
 │   └── oe_client/ Order-entry replay client
 ├── tests/         GoogleTest suite, allocation guard, adversarial scenario files
-├── bench/         Engine microbenchmarks, flood client, run_bench.sh
+├── bench/         Per-stage microbenchmarks, flood_client load generator, run_bench.sh
 ├── data/          Sample quote-and-trade data (QandT.csv)
 └── cmake/         Warning, sanitizer and dependency configuration
 ```
@@ -149,12 +149,102 @@ fixture with a 200 ms window and diffs `slipstream`'s `--verbose` VWAP trace aga
 ### Benchmarks
 
 ```sh
-./bench/run_bench.sh
+bench/run_bench.sh                                   # microbenchmarks + two flood runs (~30 s)
+bench/run_bench.sh --replay data/showcase_60s.csv    # ...plus a real-time CSV replay (+1 min)
+bench/run_bench.sh --quick                           # smoke run
 ```
 
-This builds the `bench` preset, records basic machine information, and runs the engine
-microbenchmarks pinned to a single core.
+This builds the `bench` preset, records the machine (CPU, kernel, governor, SMT, boot line),
+runs the per-stage microbenchmarks, then runs `slipstream` against `flood_client` twice,
+each process pinned to its own physical core. Logs go to `bench/results/<timestamp>/`. See
+[Performance metrics](#performance-metrics) for what each run measures.
 
 ## Performance metrics
 
-_To be added._
+### What tick-to-order measures
+
+`slipstream` stamps every NewOrder with the time from **the `recv()` that brought its trade
+into user space** to **the moment the order's `send()` returned** (the whole frame is with the
+kernel). Between those it parses the frame, decodes the trade, runs every gate, builds and
+encodes the NewOrder and makes the `send()` syscall. The report prints nearest-rank p50 / p99 /
+p99.9, the max and the sample count:
+
+```
+tick-to-order p50   1.6 us
+tick-to-order p99   2.0 us
+tick-to-order p99.9 97.2 us
+tick-to-order max   192.4 us
+latency samples     500000
+```
+
+Design choices:
+
+- **Clock:** `std::chrono::steady_clock`, which on Linux is `CLOCK_MONOTONIC` through the vDSO:
+  no syscall, about 10 ns here (`BM_NowNs`). `rdtsc` would be cheaper but needs calibrating and
+  an invariant TSC; not worth it at microsecond scale.
+- **Recording:** `perf::LatencyRecorder` reserves room for 2^20 samples before the session starts,
+  so recording a sample is a bounds check and a store, and never allocates (tested with the
+  allocation guard). Samples past capacity are counted as dropped and the report says so.
+- **Percentiles:** computed once at exit by sorting a copy. Nearest-rank, so every number
+  reported is a latency that actually happened (no interpolation).
+- **Batching is counted on purpose:** frames that arrive in one `recv()` share its timestamp, so
+  the 5th trade in a batch includes the time spent on the first four. That is real queueing the
+  5th order experienced.
+- **What it cannot see:** time a trade spent in the kernel's socket buffer before `recv()`, the
+  `poll()` wake-up, and time spent serving a market-data batch first when both sockets are
+  ready. Kernel receive timestamps (`SO_TIMESTAMPING`) would capture those; instead,
+  `flood_client` measures the client-side round trip, which includes them.
+
+### Results
+
+i7-14700K (P-cores, SMT on), Linux 7.3.5-arch1-1, `powersave` governor, no `isolcpus`; loopback
+TCP; slipstream on CPU 2, clients on CPUs 4 and 6 (separate physical cores). Release build
+(`-O3 -march=native`, LTO).
+
+**Per-stage cost** (`slipstream_bench`, median of 5, no sockets):
+
+| Stage                                        | Benchmark            | Time    |
+|----------------------------------------------|----------------------|---------|
+| Reassemble a Trade frame                     | `BM_FrameParseTrade` | 2.4 ns  |
+| Decode a Trade body                          | `BM_DecodeTrade`     | 18.5 ns |
+| Decide (every gate, VWAP read, participation)| `BM_DecideTrade`     | 10.6 ns |
+| Build and encode the NewOrder                | `BM_EncodeNewOrder`  | 1.8 ns  |
+| **All of the above, back to back**           | `BM_TradeToOrder`    | 39.5 ns |
+| Quote into a full window (push + evict)      | `BM_VwapPushEvict`   | 9.0 ns  |
+| One clock read                               | `BM_NowNs`           | 9.7 ns  |
+
+**End to end** (`run_bench.sh`):
+
+| Run                                     | Samples | p50    | p99    | p99.9   | max      |
+|-----------------------------------------|--------:|-------:|-------:|--------:|---------:|
+| Flood, as fast as possible (235k trades/s) | 500,000 | 1.6 us | 2.0 us | 97.2 us | 192.4 us |
+| Paced, 20,000 trades/s                  | 100,000 | 1.5 us | 2.3 us | 7.8 us  | 63.4 us  |
+| Real-time replay, `showcase_60s.csv`    | 23      | 61.3 us| 84.5 us| (n/a)   | 84.5 us  |
+
+Client-side round trip from `flood_client` (trade due → NewOrder received): flood p50 6.9 us /
+p99 491 us; paced p50 7.4 us / p99 17.2 us / p99.9 1.27 ms.
+
+### Reading the numbers
+
+- **The code is about 40 ns of the 1.5 us.** `BM_TradeToOrder` is everything between `recv()`
+  and `send()` except the syscall and the two clock reads. The rest of the median is `send()`
+  itself: on loopback it runs the receiver's whole TCP input path, and wakes the client, inside
+  our syscall. A kernel-bypass stack, or a UDP/shared-memory transport, is where the next 1 us
+  would come from, not the engine.
+- **Flood p99.9 is mostly batching.** At saturation many trades arrive per `recv()`, so the tail is
+  orders waiting behind others in the same batch. Paced at 20k/s, batches are rare and p99.9
+  drops to 7.8 us.
+- **The client's round trip is much worse than tick-to-order** (p99 491 us vs 2 us under flood):
+  that gap is time trades spent queued in socket buffers before slipstream read them, which
+  tick-to-order by definition cannot see. `flood_client --rate` measures from each trade's *due*
+  time, not its actual send, so a stalled sender cannot hide that queueing (coordinated
+  omission).
+- **An idle machine is slow.** The real-time replay sends a handful of messages a second, and
+  its p50 is 61 us, 40× the loaded number. Rerunning it with one unrelated core spinning brought
+  the p50 to 15 us with no change to slipstream. Between messages the cores, and then the whole
+  package, drop into deep C-states: clocks fall and private caches are flushed, so the next
+  trade runs cold. Production systems avoid this with busy-polling instead of `poll()`, the
+  `performance` governor, disabled deep C-states and `isolcpus`. None of those is applied here.
+  Also, 23 samples is too few for p99.9, and the replay table says so rather than printing the max
+  under another name.
+

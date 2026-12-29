@@ -35,7 +35,7 @@ target_compile_features(slipstream_perf INTERFACE cxx_std_23)
 # --- app: CLI parsing (a library so tests can exercise it) + the slipstream executable --------
 add_library(slipstream_cli STATIC app/config.cpp app/report.cpp)
 add_library(slipstream::cli ALIAS slipstream_cli)
-target_link_libraries(slipstream_cli PUBLIC slipstream::engine)
+target_link_libraries(slipstream_cli PUBLIC slipstream::engine slipstream::perf)
 slipstream_configure_target(slipstream_cli)
 
 add_executable(slipstream app/main.cpp app/server.cpp app/session.cpp)

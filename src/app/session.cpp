@@ -29,6 +29,8 @@
 #include "engine/l1_book.hpp"
 #include "net/connection.hpp"
 #include "net/format.hpp"
+#include "perf/clock.hpp"
+#include "perf/latency_recorder.hpp"
 
 namespace slipstream::app {
 
@@ -66,12 +68,14 @@ std::string format_side(const std::optional<engine::Level>& level) {
 }  // namespace
 
 Session::Session(engine::Engine& engine, net::Connection md, net::Connection oe, bool verbose,
-                 std::chrono::milliseconds heartbeat_interval) noexcept
+                 std::chrono::milliseconds heartbeat_interval,
+                 perf::LatencyRecorder& latency) noexcept
     : m_engine(engine),
       m_md(std::move(md)),
       m_oe(std::move(oe)),
       m_verbose(verbose),
-      m_staleness(heartbeat_interval, StalenessTimer::Clock::now()) {}
+      m_staleness(heartbeat_interval, StalenessTimer::Clock::now()),
+      m_latency(latency) {}
 
 std::expected<void, std::string> Session::broadcast(const codec::SessionControl& msg) {
     if (auto sent = m_md.send(msg); !sent) {
@@ -141,6 +145,9 @@ std::expected<void, Ended> Session::serve(net::Connection& connection, std::stri
         return std::unexpected{
             Ended{.reason = std::format("{}", received.error()), .clean = clean}};
     }
+    // The tick: taken once the bytes are in user space, so it covers parse, decode, decide,
+    // encode and send, but not time spent in the socket buffer before this recv().
+    const std::uint64_t rx_ns = perf::now_ns();
 
     for (;;) {
         auto frame = connection.next_frame();
@@ -156,24 +163,26 @@ std::expected<void, Ended> Session::serve(net::Connection& connection, std::stri
             return std::unexpected{Ended{
                 .reason = std::format("unexpected message type {}", std::to_underlying(f.type))}};
         }
-        if (auto dispatched = dispatch<Expected>(f, name); !dispatched) {
+        if (auto dispatched = dispatch<Expected>(f, name, rx_ns); !dispatched) {
             return dispatched;
         }
     }
 }
 
 template <typename Msg>
-std::expected<void, Ended> Session::dispatch(const codec::Frame& frame, std::string_view name) {
+std::expected<void, Ended> Session::dispatch(const codec::Frame& frame, std::string_view name,
+                                             std::uint64_t rx_ns) {
     auto msg = codec::decode<Msg>(frame.body);
     if (!msg) {
         return std::unexpected{
             Ended{.reason = std::format("bad message body: {}", codec::to_string(msg.error()))}};
     }
 
-    return handle(*msg, name);
+    return handle(*msg, name, rx_ns);
 }
 
-std::expected<void, Ended> Session::handle(const codec::Quote& quote, std::string_view name) {
+std::expected<void, Ended> Session::handle(const codec::Quote& quote, std::string_view name,
+                                           std::uint64_t /*rx_ns*/) {
     const auto outcome = m_engine.on_message(quote);
     if (!outcome) {
         return std::unexpected{Ended{.reason = std::string{engine::to_string(outcome.error())}}};
@@ -184,7 +193,8 @@ std::expected<void, Ended> Session::handle(const codec::Quote& quote, std::strin
     return {};
 }
 
-std::expected<void, Ended> Session::handle(const codec::Trade& trade, std::string_view name) {
+std::expected<void, Ended> Session::handle(const codec::Trade& trade, std::string_view name,
+                                           std::uint64_t rx_ns) {
     m_staleness.on_message(StalenessTimer::Clock::now());
 
     const engine::Decision decision = m_engine.on_message(trade);
@@ -197,6 +207,8 @@ std::expected<void, Ended> Session::handle(const codec::Trade& trade, std::strin
         return std::unexpected{
             Ended{.reason = std::format("cannot send NewOrder {}: {}", id, sent.error())}};
     }
+    // The order: send() has returned, so the whole frame is with the kernel.
+    m_latency.record(perf::now_ns() - rx_ns);
     if (m_verbose) {
         print_decision(trade, decision, id, name);
     }
@@ -206,8 +218,10 @@ std::expected<void, Ended> Session::handle(const codec::Trade& trade, std::strin
 std::expected<void, Ended> Session::send_heartbeat(StalenessTimer::Clock::time_point now) {
     const auto silent_ms =
         std::chrono::duration_cast<std::chrono::milliseconds>(m_staleness.silence(now)).count();
-    std::println(stderr, "slipstream: warning: no message from order entry for {} ms; "
-                         "sending a heartbeat", silent_ms);
+    std::println(stderr,
+                 "slipstream: warning: no message from order entry for {} ms; "
+                 "sending a heartbeat",
+                 silent_ms);
 
     if (auto sent = m_oe.send(codec::Heartbeat{.ts_ns = wall_clock_ns()}); !sent) {
         return std::unexpected{
